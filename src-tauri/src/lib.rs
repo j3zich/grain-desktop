@@ -48,7 +48,7 @@ fn load_settings(app: &AppHandle) -> tauri::Result<Settings> {
 	Ok(serde_json::from_str(&text)?)
 }
 
-fn open_server(window: &WebviewWindow, url: Url) -> tauri::Result<()> {
+fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 	window.add_capability(
 		CapabilityBuilder::new("server")
 			.remote(format!("{}/*", url.origin().ascii_serialization()))
@@ -62,8 +62,7 @@ fn open_server(window: &WebviewWindow, url: Url) -> tauri::Result<()> {
 			.permission("allow-mpv-set")
 			.permission("allow-open-settings")
 			.permission("allow-match-refresh-rate"),
-	)?;
-	window.navigate(url)
+	)
 }
 
 // The server's page drives mpv only through these, not through the plugin's own commands, which take any command or option, `run` included.
@@ -133,7 +132,8 @@ fn save_settings(app: AppHandle, window: WebviewWindow, settings: Settings) -> t
 		.server
 		.filter(|server| window.label() == "main" || previous.server.as_ref() != Some(server))
 	{
-		open_server(&main, server)?;
+		allow_server(&main, &server)?;
+		main.navigate(server)?;
 	}
 	if window.label() == "settings" {
 		window.close()?;
@@ -259,8 +259,9 @@ pub fn run() {
 				window.label(),
 			)?;
 			window.show()?;
-			if let Some(server) = settings.server {
-				open_server(&window, server)?;
+			// main.js opens the server, so the splash covers the wait.
+			if let Some(server) = &settings.server {
+				allow_server(&window, server)?;
 			}
 			Ok(())
 		})
