@@ -13,7 +13,8 @@
 				"width": 1280,
 				"height": 720,
 				"transparent": true,
-				"dragDropEnabled": false
+				"dragDropEnabled": false,
+				"additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AsyncDns"
 			}
 		],
 		"security": {
