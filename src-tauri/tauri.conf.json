@@ -14,7 +14,7 @@
 				"height": 720,
 				"transparent": true,
 				"dragDropEnabled": false,
-				"additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AsyncDns"
+				"additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AsyncDns --enable-features=OverlayScrollbar"
 			}
 		],
 		"security": {
