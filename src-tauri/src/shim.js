@@ -124,6 +124,18 @@
 		}
 		uncover(rect);
 		round();
+		cover();
+	}
+
+	// Silo's "Fill screen" sets object-fit, which mpv ignores.
+	let covered = null;
+	function cover() {
+		const next = getComputedStyle(video).objectFit === "cover";
+		if (next === covered) {
+			return;
+		}
+		covered = next;
+		setProperty("panscan", next ? 1 : 0);
 	}
 
 	// mpv's picture is square under a rounded element, so an outline in mpv's black covers its corners where the browser would clip a <video>.
@@ -261,6 +273,7 @@
 		document.head.append(backdrop);
 		resized.observe(element);
 		mutated.observe(document.body, { childList: true, subtree: true });
+		mutated.observe(element, { attributes: true, attributeFilter: ["class"] });
 		addEventListener("resize", refit);
 	}
 
@@ -279,6 +292,7 @@
 		mutated.disconnect();
 		removeEventListener("resize", refit);
 		margins = "";
+		covered = null;
 		invoke("plugin:libmpv|set_video_margin_ratio", { ratio: { left: 0, top: 0, right: 0, bottom: 0 }, windowLabel: "main" });
 		for (const [el, value, priority] of hidden) {
 			el.style.setProperty("visibility", value, priority);
