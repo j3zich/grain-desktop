@@ -158,15 +158,22 @@ async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 	if let Some(window) = app.get_webview_window("settings") {
 		return window.set_focus();
 	}
+	let (width, height) = (440.0, 350.0);
 	let mut builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
 		.title(format!(
 			"Settings – {} {}",
 			app.package_info().name,
 			app.package_info().version
 		))
-		.inner_size(440.0, 350.0)
+		.inner_size(width, height)
 		.resizable(false)
 		.maximizable(false);
+	if let Some(main) = app.get_webview_window("main") {
+		let scale = main.scale_factor()?;
+		let position = main.outer_position()?.to_logical::<f64>(scale);
+		let size = main.outer_size()?.to_logical::<f64>(scale);
+		builder = builder.position(position.x + (size.width - width) / 2.0, position.y + (size.height - height) / 2.0);
+	}
 	// WebView2 refuses a second window whose browser arguments differ from the main window's.
 	if let Some(args) = &app.config().app.windows[0].additional_browser_args {
 		builder = builder.additional_browser_args(args);
