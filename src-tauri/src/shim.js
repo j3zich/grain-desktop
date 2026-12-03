@@ -35,6 +35,8 @@
 	}
 
 	let audioOrdinal = null;
+	let delivery = null;
+	let noticeShown = null;
 	const fetch = window.fetch;
 	window.fetch = function (input, init) {
 		const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -44,6 +46,8 @@
 		const response = fetch.call(this, input, { ...init, body: declareMpv(init.body) });
 		response.then((r) => r.clone().json()).then((r) => {
 			audioOrdinal = r.playback_plan?.selected_tracks?.audio?.index ?? null;
+			delivery = r.playback_plan?.delivery ?? null;
+			noticeShown = null;
 		}, () => {});
 		return response;
 	};
@@ -481,16 +485,47 @@
 		}
 	});
 
-	// Silo's own engine, hls.js or a stream URL the shim does not know play without mpv, and nothing else would show it.
+	// Video playing outside mpv: a red badge, or a closable notice for an HLS stream the server planned.
 	const badge = document.createElement("div");
-	badge.textContent = "Playing in the browser, not mpv";
 	badge.style.cssText = "position: fixed; top: 12px; right: 12px; z-index: 2147483647; padding: 4px 10px; border-radius: 6px;"
-		+ " background: #b91c1c; color: white; font: 13px system-ui, sans-serif; pointer-events: none;";
+		+ " color: white; font: 13px system-ui, sans-serif;";
+	const label = badge.appendChild(document.createElement("span"));
+	const close = badge.appendChild(document.createElement("span"));
+	close.textContent = "✕";
+	close.style.cssText = "margin-left: 8px; opacity: 0.8;";
+	badge.addEventListener("click", () => (noticeShown = 0));
+	let failingSince = null;
 	setInterval(() => {
-		if ([...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
+		if (![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
+			failingSince = null;
+			badge.remove();
+			return;
+		}
+		if (!delivery?.endsWith("_hls")) {
+			// Skips the moment between a new plan and Silo stopping the previous player.
+			failingSince ??= Date.now();
+			if (Date.now() - failingSince < 3000) {
+				badge.remove();
+				return;
+			}
+			label.textContent = "Not playing in mpv";
+			close.style.display = "none";
+			badge.style.background = "#b91c1c";
+			badge.style.pointerEvents = "none";
 			document.body?.append(badge);
 			return;
 		}
-		badge.remove();
+		failingSince = null;
+		noticeShown ??= Date.now();
+		if (Date.now() - noticeShown > 5000) {
+			badge.remove();
+			return;
+		}
+		label.textContent = "Browser playback";
+		close.style.display = "";
+		badge.style.background = "#52525b";
+		badge.style.pointerEvents = "auto";
+		badge.style.cursor = "pointer";
+		document.body?.append(badge);
 	}, 1000);
 })();
