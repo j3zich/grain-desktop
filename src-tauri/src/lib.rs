@@ -274,6 +274,7 @@ pub fn run() {
 						"volume": "double",
 						"mute": "flag",
 						"speed": "double",
+						"frame-drop-count": "int64",
 					},
 				}))?,
 				window.label(),

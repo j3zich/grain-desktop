@@ -103,7 +103,7 @@
 	backdrop.textContent = "::backdrop { background: transparent !important; }";
 	let lastTick = 0;
 	let frames = 0;
-	const state = { volume: 1, muted: false, speed: 1 };
+	const state = { volume: 1, muted: false, speed: 1, dropped: 0 };
 
 	const fire = (...types) => types.forEach((type) => video?.dispatchEvent(new Event(type)));
 
@@ -256,7 +256,7 @@
 			})),
 		},
 		cancelVideoFrameCallback: { value: (id) => cancelAnimationFrame(id) },
-		getVideoPlaybackQuality: { value: () => ({ droppedVideoFrames: 0, totalVideoFrames: frames, creationTime: performance.now() }) },
+		getVideoPlaybackQuality: { value: () => ({ droppedVideoFrames: state.dropped, totalVideoFrames: frames, creationTime: performance.now() }) },
 		requestPictureInPicture: { value: () => Promise.reject(new DOMException("Picture-in-picture is unavailable.", "NotSupportedError")) },
 	};
 
@@ -463,6 +463,9 @@
 			case "speed":
 				state.speed = data;
 				fire("ratechange");
+				return;
+			case "frame-drop-count":
+				state.dropped = data ?? 0;
 				return;
 		}
 	}
