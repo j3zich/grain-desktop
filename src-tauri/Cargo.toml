@@ -1,6 +1,6 @@
 [package]
 name = "grain"
-version = "0.2.2"
+version = "0.2.3"
 description = "A Silo client for Windows"
 authors = ["Jakub Ježek"]
 edition = "2024"
