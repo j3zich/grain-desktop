@@ -74,6 +74,11 @@
 	const fetch = window.fetch;
 	window.fetch = function (input, init) {
 		const url = new URL(input instanceof Request ? input.url : input, location.href);
+		const headers = new Headers(init?.headers);
+		if (headers.has("X-Silo-Device-Name")) {
+			headers.set("X-Silo-Device-Name", "Grain on Windows");
+			init = { ...init, headers };
+		}
 		if (watch.test(url.pathname)) {
 			const response = fetch.call(this, input, init);
 			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
