@@ -201,6 +201,11 @@ fn sync_to_display(app: &AppHandle, rate: Option<f64>) -> tauri::Result<()> {
 
 pub fn run() {
 	tauri::Builder::default()
+		.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+			let window = app.get_webview_window("main").unwrap();
+			let _ = window.unminimize();
+			let _ = window.set_focus();
+		}))
 		.plugin(tauri_plugin_libmpv::init())
 		.plugin(
 			tauri_plugin_window_state::Builder::new()
