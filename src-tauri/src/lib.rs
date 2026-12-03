@@ -6,14 +6,14 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_libmpv::MpvExt;
+use tauri_plugin_window_state::StateFlags;
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct Settings {
 	server: Option<Url>,
-	start_maximized: bool,
 	match_refresh_rate: bool,
 	passthrough: Vec<String>,
 	exclusive_audio: bool,
@@ -152,7 +152,7 @@ async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 			app.package_info().name,
 			app.package_info().version
 		))
-		.inner_size(440.0, 440.0)
+		.inner_size(440.0, 350.0)
 		.resizable(false)
 		.maximizable(false);
 	// WebView2 refuses a second window whose browser arguments differ from the main window's.
@@ -202,6 +202,22 @@ fn sync_to_display(app: &AppHandle, rate: Option<f64>) -> tauri::Result<()> {
 pub fn run() {
 	tauri::Builder::default()
 		.plugin(tauri_plugin_libmpv::init())
+		.plugin(
+			tauri_plugin_window_state::Builder::new()
+				.with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+				.with_denylist(&["settings"])
+				.build(),
+		)
+		// The window state plugin would store the fullscreen size as the window's own.
+		.on_window_event(|window, event| {
+			if let WindowEvent::CloseRequested { api, .. } = event
+				&& window.is_fullscreen().unwrap_or(false)
+			{
+				api.prevent_close();
+				let _ = window.set_fullscreen(false);
+				let _ = window.close();
+			}
+		})
 		.invoke_handler(tauri::generate_handler![
 			mpv_load,
 			mpv_seek,
@@ -219,7 +235,6 @@ pub fn run() {
 				WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
 					.title(&app.package_info().name)
 					.initialization_script(include_str!("shim.js"))
-					.maximized(settings.start_maximized)
 					.visible(false)
 					.build()?;
 			let mut options = json!({

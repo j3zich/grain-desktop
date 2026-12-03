@@ -19,7 +19,6 @@ if (main && settings.server) {
 }
 form.hidden = !splash.hidden;
 form.elements.server.value = settings.server ?? "";
-form.elements.startMaximized.checked = settings.startMaximized;
 form.elements.matchRefreshRate.checked = settings.matchRefreshRate;
 form.elements.exclusiveAudio.checked = settings.exclusiveAudio;
 form.elements.audioChannels.value = settings.audioChannels;
@@ -41,7 +40,6 @@ form.addEventListener("submit", async (e) => {
 		await invoke("save_settings", {
 			settings: {
 				server,
-				startMaximized: data.has("startMaximized"),
 				matchRefreshRate: data.has("matchRefreshRate"),
 				passthrough: data.getAll("passthrough"),
 				exclusiveAudio: data.has("exclusiveAudio"),
