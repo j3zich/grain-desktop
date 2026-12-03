@@ -9,6 +9,8 @@ use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_libmpv::MpvExt;
 use tauri_plugin_window_state::StateFlags;
+use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows::core::HSTRING;
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -57,6 +59,7 @@ fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 			.permission("allow-mpv-get")
 			.permission("libmpv:allow-set-video-margin-ratio")
 			.permission("allow-mpv-load")
+			.permission("allow-mpv-thumbnail")
 			.permission("allow-mpv-seek")
 			.permission("allow-mpv-stop")
 			.permission("allow-mpv-set")
@@ -84,6 +87,15 @@ fn mpv_load(app: AppHandle, url: Url, aid: Option<u32>) -> tauri_plugin_libmpv::
 	)
 }
 
+/// Picture for Windows' media controls, which show a JPEG, not Silo's WebP.
+#[tauri::command]
+fn mpv_thumbnail(app: AppHandle, jpeg: Vec<u8>) -> tauri_plugin_libmpv::Result<()> {
+	let file = app.path().temp_dir()?.join("grain-thumbnail.jpg");
+	fs::write(&file, jpeg)?;
+	app.mpv()
+		.command("video-add", &vec![json!(file), json!("auto")], "main")
+}
+
 #[tauri::command]
 fn mpv_seek(app: AppHandle, time: f64) -> tauri_plugin_libmpv::Result<()> {
 	app.mpv()
@@ -97,7 +109,7 @@ fn mpv_stop(app: AppHandle) -> tauri_plugin_libmpv::Result<()> {
 
 #[tauri::command]
 fn mpv_set(app: AppHandle, name: String, value: Value) -> tauri_plugin_libmpv::Result<()> {
-	if !["pause", "volume", "mute", "speed", "aid", "panscan"].contains(&name.as_str()) {
+	if !["pause", "volume", "mute", "speed", "aid", "panscan", "force-media-title"].contains(&name.as_str()) {
 		return Err(io::Error::other(format!("{name} is not settable")).into());
 	}
 	app.mpv().set_property(&name, &value, "main")
@@ -225,6 +237,7 @@ pub fn run() {
 		})
 		.invoke_handler(tauri::generate_handler![
 			mpv_load,
+			mpv_thumbnail,
 			mpv_seek,
 			mpv_stop,
 			mpv_set,
@@ -235,6 +248,8 @@ pub fn run() {
 			match_refresh_rate
 		])
 		.setup(|app| {
+			// The app's name in Windows' media controls.
+			unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&app.config().identifier)) }?;
 			let settings = load_settings(app.handle())?;
 			let window =
 				WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
@@ -248,10 +263,14 @@ pub fn run() {
 				"target-colorspace-hint": "yes",
 				"force-window": "yes",
 				"keep-open": "yes",
+				// Media keys reach only a playing <video>, which mpv replaces.
+				"media-controls": "yes",
 				// Silo reads the clock at loadedmetadata as the container's start time, as a browser reports it.
 				"rebase-start-time": "no",
 				// Silo draws the subtitles.
 				"sid": "no",
+				// Silo draws the controls, not mpv.
+				"osd-level": "0",
 			});
 			for (name, value) in settings.mpv_options() {
 				options[name] = value;

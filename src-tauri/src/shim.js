@@ -8,6 +8,7 @@
 		"pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f64le",
 	];
 	const planning = /^\/api\/v2\/playback\/(start|[^/]+\/replan)$/;
+	const watch = /^\/api\/v2\/watch\/[^/]+$/;
 	const stream = /^(\/api\/v2\/stream\/[^/]+|.*\/stream\/(direct|remux)\/.+)$/;
 
 	// mpv plays the untouched original and manages the dynamic range itself, so plan requests declare mpv, not what the browser probes.
@@ -34,15 +35,55 @@
 		return JSON.stringify(request);
 	}
 
+	// Title and picture for Windows' media controls.
+	const items = new Map();
+	let item = {};
+	function remember(detail, headers) {
+		const media = {
+			title: detail.series_title ? `${detail.series_title} – ${detail.title}` : detail.title,
+			thumbnail: detail.poster_url,
+		};
+		const variants = (detail.playback_variants ?? []).flatMap((variant) => variant.parts.flatMap((part) => part.versions));
+		for (const version of [...(detail.versions ?? []), ...variants]) {
+			items.set(Number(version.file_id), media);
+		}
+		// An episode's poster_url is a still, not the series poster.
+		if (!detail.series_id) {
+			return;
+		}
+		fetch(`/api/v2/catalog/items/${encodeURIComponent(detail.series_id)}?poster_width=300`, { headers })
+			.then((r) => r.json())
+			.then((series) => (media.thumbnail = series.poster_url ?? media.thumbnail), () => {});
+	}
+
+	async function thumbnail(url) {
+		const image = new Image();
+		image.src = url;
+		await image.decode();
+		const canvas = document.createElement("canvas");
+		canvas.width = Math.min(300, image.naturalWidth);
+		canvas.height = Math.round(image.naturalHeight * canvas.width / image.naturalWidth);
+		canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+		const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg"));
+		await invoke("mpv_thumbnail", { jpeg: Array.from(new Uint8Array(await jpeg.arrayBuffer())) });
+	}
+
 	let audioOrdinal = null;
 	let delivery = null;
 	let noticeShown = null;
 	const fetch = window.fetch;
 	window.fetch = function (input, init) {
 		const url = new URL(input instanceof Request ? input.url : input, location.href);
+		if (watch.test(url.pathname)) {
+			const response = fetch.call(this, input, init);
+			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
+			return response;
+		}
 		if (!planning.test(url.pathname) || typeof init?.body !== "string") {
 			return fetch.call(this, input, init);
 		}
+		// The start sends file_id as a string, not the number StartRequestV3 in Silo's protocol-v3.ts declares.
+		item = items.get(Number(JSON.parse(init.body).file_id)) ?? item;
 		const response = fetch.call(this, input, { ...init, body: declareMpv(init.body) });
 		response.then((r) => r.clone().json()).then((r) => {
 			audioOrdinal = r.playback_plan?.selected_tracks?.audio?.index ?? null;
@@ -332,6 +373,7 @@
 		await setProperty("pause", true);
 		await setProperty("volume", state.volume * 100);
 		await setProperty("mute", state.muted);
+		await setProperty("force-media-title", item.title ?? "");
 		const aid = audioOrdinal === null ? null : audioOrdinal + 1;
 		if (reused) {
 			const { path, origin, ...media } = reused;
@@ -379,13 +421,26 @@
 			return;
 		}
 		if (event.event === "file-loaded") {
+			if (item.thumbnail) {
+				thumbnail(item.thumbnail).catch(() => {});
+			}
 			opened((await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? 0);
+			return;
+		}
+		// A chapter skip from Windows' media controls seeks in mpv, not through Silo.
+		if (event.event === "seek") {
+			if (state.seeking || !state.loaded) {
+				return;
+			}
+			state.seeking = true;
+			fire("seeking");
 			return;
 		}
 		if (event.event === "playback-restart") {
 			if (!state.seeking) {
 				return;
 			}
+			state.time = (await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? state.time;
 			state.seeking = false;
 			tracks.forEach((track) => track.update());
 			fire("seeked", "timeupdate", "canplay");

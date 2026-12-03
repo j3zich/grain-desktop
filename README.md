@@ -7,6 +7,7 @@ Built on Tauri and Silo's own interface, so new Silo UI features need no Grain u
 - Display refresh rate matched to the video in fullscreen.
 - Audio passthrough (AC-3, E-AC-3, DTS, DTS-HD, TrueHD) to an AV receiver or soundbar, with exclusive output and a fixed channel layout.
 - A badge when a video falls back to the browser's player instead of mpv.
+- Media keys and Windows' media controls.
 
 Download the [latest installer](https://github.com/j3zich/grain-desktop/releases/latest/download/Grain_x64-setup.exe).
 

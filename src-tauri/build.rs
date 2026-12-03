@@ -2,6 +2,7 @@ fn main() {
 	tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
 		tauri_build::AppManifest::new().commands(&[
 			"mpv_load",
+			"mpv_thumbnail",
 			"mpv_seek",
 			"mpv_stop",
 			"mpv_set",
