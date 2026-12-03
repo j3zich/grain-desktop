@@ -562,6 +562,23 @@
 		}
 	});
 
+	// Profile menu item to open Grain settings.
+	new MutationObserver(() => {
+		const settings = document.querySelector('[role="menu"]:has(.lucide-log-out) [role="menuitem"]:has(> .lucide-settings)');
+		if (!settings || settings.nextElementSibling?.dataset.grain === "") {
+			return;
+		}
+		const item = settings.cloneNode(true);
+		item.dataset.grain = "";
+		item.lastChild.textContent = "Grain";
+		item.addEventListener("pointermove", () => item.focus());
+		item.addEventListener("click", () => {
+			invoke("open_settings");
+			item.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		settings.after(item);
+	}).observe(document, { childList: true, subtree: true });
+
 	// Video playing outside mpv: a red badge, or a closable notice for an HLS stream the server planned.
 	const badge = document.createElement("div");
 	badge.style.cssText = "position: fixed; top: 12px; right: 12px; z-index: 2147483647; padding: 4px 10px; border-radius: 6px;"
