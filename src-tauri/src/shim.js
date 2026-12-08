@@ -10,6 +10,7 @@
 	const planning = /^\/api\/v2\/playback\/(start|[^/]+\/replan)$/;
 	const watch = /^\/api\/v2\/watch\/[^/]+$/;
 	const stream = /^(\/api\/v2\/stream\/[^/]+|.*\/stream\/(direct|remux)\/.+)$/;
+	const playback = /^\/api\/v2\/playback\/[^/]+$/;
 
 	// mpv plays the untouched original and manages the dynamic range itself, so plan requests declare mpv, not what the browser probes.
 	function declareMpv(body) {
@@ -84,6 +85,11 @@
 		if (watch.test(url.pathname)) {
 			const response = fetch.call(this, input, init);
 			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
+			return response;
+		}
+		if (init?.method === "DELETE" && playback.test(url.pathname)) {
+			const response = fetch.call(this, input, init);
+			response.finally(() => window.__TAURI__.event.emit("closable")).catch(() => {});
 			return response;
 		}
 		if (url.pathname.endsWith("/api/v2/auth/oauth/complete") && typeof init?.body === "string") {
@@ -566,6 +572,13 @@
 		stop();
 		release();
 		matchRefreshRate();
+	});
+	// Silo stops a playback on pagehide, which a closing window does not get in time.
+	window.__TAURI__.event.listen("close-requested", () => {
+		if (!location.pathname.startsWith("/watch/")) {
+			return window.__TAURI__.event.emit("closable");
+		}
+		dispatchEvent(new PageTransitionEvent("pagehide"));
 	});
 	addEventListener("keydown", (e) => {
 		if (e.ctrlKey && e.key === ",") {

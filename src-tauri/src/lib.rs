@@ -3,8 +3,11 @@ mod refresh;
 mod settings;
 mod sign_in;
 
+use std::thread;
+use std::time::Duration;
+
 use tauri::ipc::CapabilityBuilder;
-use tauri::{Emitter, Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Listener, Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::HSTRING;
@@ -35,6 +38,7 @@ pub fn run() {
 			if let Some(url) = args.iter().find(|arg| arg.starts_with(&format!("{}:", sign_in::SCHEME))) {
 				let _ = window.emit("signed-in", url);
 			}
+			let _ = window.show();
 			let _ = window.unminimize();
 			let _ = window.set_focus();
 		}))
@@ -45,15 +49,32 @@ pub fn run() {
 				.with_denylist(&["settings"])
 				.build(),
 		)
-		// The window state plugin would store the fullscreen size as the window's own.
 		.on_window_event(|window, event| {
-			if let WindowEvent::CloseRequested { api, .. } = event
-				&& window.is_fullscreen().unwrap_or(false)
-			{
+			let WindowEvent::CloseRequested { api, .. } = event else {
+				return;
+			};
+			// The window state plugin would store the fullscreen size as the window's own.
+			if window.is_fullscreen().unwrap_or(false) {
 				api.prevent_close();
 				let _ = window.set_fullscreen(false);
 				let _ = window.close();
+				return;
 			}
+			// The shim lets Silo stop the playback first, which the closing page would not get in time.
+			if window.label() != "main" {
+				return;
+			}
+			api.prevent_close();
+			let _ = window.hide();
+			let (closable, fallback) = (window.clone(), window.clone());
+			window.once_any("closable", move |_| {
+				let _ = closable.destroy();
+			});
+			let _ = window.emit_to("main", "close-requested", ());
+			thread::spawn(move || {
+				thread::sleep(Duration::from_secs(2));
+				let _ = fallback.destroy();
+			});
 		})
 		.invoke_handler(tauri::generate_handler![
 			mpv::mpv_load,
