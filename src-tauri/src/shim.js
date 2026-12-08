@@ -86,6 +86,16 @@
 			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
 			return response;
 		}
+		if (url.pathname.endsWith("/api/v2/auth/oauth/complete") && typeof init?.body === "string") {
+			const signIn = sessionStorage.getItem("grain-sign-in");
+			sessionStorage.removeItem("grain-sign-in");
+			if (!signIn) {
+				return fetch.call(this, input, init);
+			}
+			const response = fetch.call(this, input, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), code_verifier: JSON.parse(signIn).verifier }) });
+			response.then((r) => r.ok || signInFailed(), signInFailed);
+			return response;
+		}
 		if (!planning.test(url.pathname) || typeof init?.body !== "string") {
 			return fetch.call(this, input, init);
 		}
@@ -563,6 +573,49 @@
 		}
 	});
 
+	const badgeStyle = "position: fixed; top: 12px; right: 12px; z-index: 2147483647; padding: 4px 10px; border-radius: 6px;"
+		+ " color: white; font: 13px system-ui, sans-serif;";
+
+	// Sign-in in the system browser: PKCE kept in sessionStorage across the reload into Silo's own completion page.
+	const random = (size) => base64url(crypto.getRandomValues(new Uint8Array(size)));
+	const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+	window.__TAURI__.event.listen("sign-in", async ({ payload }) => {
+		const signIn = { verifier: random(32), state: random(16) };
+		sessionStorage.setItem("grain-sign-in", JSON.stringify(signIn));
+		const url = new URL(payload);
+		url.searchParams.set("code_challenge", base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signIn.verifier))));
+		url.searchParams.set("code_challenge_method", "S256");
+		url.searchParams.set("app_state", signIn.state);
+		invoke("open_sign_in", { url: url.href });
+	});
+	window.__TAURI__.event.listen("signed-in", ({ payload }) => {
+		const signIn = JSON.parse(sessionStorage.getItem("grain-sign-in"));
+		if (location.hostname === "tauri.localhost" || !signIn) {
+			return;
+		}
+		const url = new URL(payload);
+		const code = url.searchParams.get("code");
+		if (url.searchParams.get("state") !== signIn.state || url.searchParams.get("iss") !== location.origin || !code) {
+			sessionStorage.removeItem("grain-sign-in");
+			location.assign(`/login?error=oauth_failed&reason=${encodeURIComponent(code ? "session_expired" : url.searchParams.get("error"))}`);
+			return;
+		}
+		sessionStorage.setItem("grain-sign-in", JSON.stringify({ ...signIn, returned: true }));
+		location.assign(`/login/oauth-complete?code=${encodeURIComponent(code)}`);
+	});
+	// The code was never redeemed with our verifier: Silo changed its completion page.
+	if (JSON.parse(sessionStorage.getItem("grain-sign-in"))?.returned) {
+		setTimeout(() => sessionStorage.getItem("grain-sign-in") && signInFailed(), 10000);
+	}
+	function signInFailed() {
+		sessionStorage.removeItem("grain-sign-in");
+		const notice = document.createElement("div");
+		notice.textContent = "Sign-in through the browser failed";
+		notice.style.cssText = `${badgeStyle} background: #b91c1c;`;
+		document.body.append(notice);
+		setTimeout(() => notice.remove(), 10000);
+	}
+
 	// Profile menu item to open Grain settings.
 	new MutationObserver(() => {
 		const settings = document.querySelector('[role="menu"]:has(.lucide-log-out) [role="menuitem"]:has(> .lucide-settings)');
@@ -582,8 +635,7 @@
 
 	// Video playing outside mpv: a red badge, or a closable notice for an HLS stream the server planned.
 	const badge = document.createElement("div");
-	badge.style.cssText = "position: fixed; top: 12px; right: 12px; z-index: 2147483647; padding: 4px 10px; border-radius: 6px;"
-		+ " color: white; font: 13px system-ui, sans-serif;";
+	badge.style.cssText = badgeStyle;
 	const label = badge.appendChild(document.createElement("span"));
 	const close = badge.appendChild(document.createElement("span"));
 	close.textContent = "✕";

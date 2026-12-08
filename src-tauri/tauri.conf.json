@@ -25,6 +25,11 @@
 		"active": true,
 		"targets": "nsis",
 		"resources": ["lib/**/*"],
-		"icon": ["icons/icon.ico"]
+		"icon": ["icons/icon.ico"],
+		"windows": {
+			"nsis": {
+				"installerHooks": "installer-hooks.nsh"
+			}
+		}
 	}
 }

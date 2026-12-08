@@ -1,9 +1,10 @@
 mod mpv;
 mod refresh;
 mod settings;
+mod sign_in;
 
 use tauri::ipc::CapabilityBuilder;
-use tauri::{Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::HSTRING;
@@ -22,14 +23,18 @@ fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 			.permission("allow-mpv-stop")
 			.permission("allow-mpv-set")
 			.permission("allow-open-settings")
-			.permission("allow-match-refresh-rate"),
+			.permission("allow-match-refresh-rate")
+			.permission("allow-open-sign-in"),
 	)
 }
 
 pub fn run() {
 	tauri::Builder::default()
-		.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+		.plugin(tauri_plugin_single_instance::init(|app, args, _| {
 			let window = app.get_webview_window("main").unwrap();
+			if let Some(url) = args.iter().find(|arg| arg.starts_with(&format!("{}:", sign_in::SCHEME))) {
+				let _ = window.emit("signed-in", url);
+			}
 			let _ = window.unminimize();
 			let _ = window.set_focus();
 		}))
@@ -60,15 +65,24 @@ pub fn run() {
 			settings::get_settings,
 			settings::save_settings,
 			settings::open_settings,
-			mpv::match_refresh_rate
+			mpv::match_refresh_rate,
+			sign_in::open_sign_in
 		])
 		.setup(|app| {
 			// The app's name in Windows' media controls.
 			unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&app.config().identifier)) }?;
 			let settings = settings::load_settings(app.handle())?;
+			let handle = app.handle().clone();
 			let window = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
 				.title(&app.package_info().name)
 				.initialization_script(include_str!("shim.js").replace("GRAIN_VERSION", &app.package_info().version.to_string()))
+				.on_navigation(move |url| {
+					let Some(start) = sign_in::native_start(url) else {
+						return true;
+					};
+					let _ = handle.emit_to("main", "sign-in", start);
+					false
+				})
 				.visible(false)
 				.build()?;
 			mpv::init(app.handle(), window.label(), &settings)?;
