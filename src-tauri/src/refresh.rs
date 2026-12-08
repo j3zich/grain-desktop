@@ -16,8 +16,7 @@ fn actual(hz: u32) -> f64 {
 	if matches!(hz, 23 | 29 | 47 | 59 | 71 | 119) { (hz + 1) as f64 * 1000.0 / 1001.0 } else { hz as f64 }
 }
 
-/// The rate that shows each frame for the same time: an exact multiple of the frame rate first, then one within 0.2 %;
-/// the lowest multiple wins, not the highest rate.
+/// The rate showing each frame equally long: the lowest exact multiple of the frame rate, else one within 0.2 %.
 fn pick(fps: f64, rates: &[u32]) -> Option<u32> {
 	rates
 		.iter()

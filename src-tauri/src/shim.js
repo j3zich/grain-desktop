@@ -213,7 +213,7 @@
 		rounded = null;
 	}
 
-	// mpv shows only where nothing in the page paints, so what paints under the element (the post-roll screen's backdrop) is hidden, not what lies above it.
+	// mpv shows only where nothing paints, so layers under the element (the post-roll backdrop) are hidden, not those above it.
 	let hidden = [];
 	function uncover(rect) {
 		const stack = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -399,8 +399,7 @@
 		matchRefreshRate();
 	}
 
-	// A replan tears the element down and sets its new src in the same task, so mpv stops a task later, not at once; a new src of the same file
-	// then only switches the audio track instead of reopening the file.
+	// A replan sets the new src in the same task, so mpv stops a task later; the same file then only switches the audio track.
 	let kept = null;
 	function stop() {
 		if (!video) {

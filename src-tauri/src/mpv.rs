@@ -114,8 +114,7 @@ pub async fn match_refresh_rate(app: AppHandle, fps: Option<f64>) -> tauri::Resu
 	sync_to_display(&app, rate)
 }
 
-/// mpv bends playback speed to the display only at a rate matched to the video, not at any rate, where it drops frames; and it reads the
-/// rate when its window is created, not when the mode changes.
+/// mpv resamples to the display only at a matched rate, and reads that rate only when its window is created.
 fn sync_to_display(app: &AppHandle, rate: Option<f64>) -> tauri::Result<()> {
 	let video_sync = if rate.is_some() { "display-resample" } else { "audio" };
 	for (name, value) in [("display-fps-override", json!(rate.unwrap_or(0.0))), ("video-sync", json!(video_sync))] {
