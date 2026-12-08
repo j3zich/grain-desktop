@@ -625,6 +625,10 @@
 		const item = settings.cloneNode(true);
 		item.dataset.grain = "";
 		item.lastChild.textContent = "Grain";
+		const icon = item.querySelector(".lucide-settings");
+		icon.setAttribute("viewBox", "0 0 64 64");
+		icon.innerHTML = [15.5, 32, 48.5].map((y, i) => `<rect x="14" y="${y - 5.5}" width="36" height="11" rx="5.5" `
+			+ `transform="rotate(-22 32 ${y})" fill="currentColor" stroke="none" opacity="${1 - i * 0.25}"/>`).join("");
 		item.addEventListener("pointermove", () => item.focus());
 		item.addEventListener("click", () => {
 			invoke("open_settings");
