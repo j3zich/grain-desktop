@@ -65,6 +65,7 @@ pub fn save_settings(app: AppHandle, window: WebviewWindow, settings: Settings) 
 #[tauri::command]
 pub async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 	if let Some(window) = app.get_webview_window("settings") {
+		window.unminimize()?;
 		return window.set_focus();
 	}
 	let (width, height) = (440.0, 350.0);
