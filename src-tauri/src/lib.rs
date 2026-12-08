@@ -261,7 +261,7 @@ pub fn run() {
 			let window =
 				WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
 					.title(&app.package_info().name)
-					.initialization_script(include_str!("shim.js"))
+					.initialization_script(include_str!("shim.js").replace("GRAIN_VERSION", &app.package_info().version.to_string()))
 					.visible(false)
 					.build()?;
 			let mut options = json!({

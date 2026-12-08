@@ -71,12 +71,14 @@
 	let audioOrdinal = null;
 	let delivery = null;
 	let noticeShown = null;
+	const grain = { "X-Silo-Device-Name": "Grain on Windows", "X-Silo-Client": "Grain", "X-Silo-Client-Version": "GRAIN_VERSION" };
 	const fetch = window.fetch;
 	window.fetch = function (input, init) {
 		const url = new URL(input instanceof Request ? input.url : input, location.href);
 		const headers = new Headers(init?.headers);
-		if (headers.has("X-Silo-Device-Name")) {
-			headers.set("X-Silo-Device-Name", "Grain on Windows");
+		const client = Object.entries(grain).filter(([name]) => headers.has(name));
+		if (client.length) {
+			client.forEach(([name, value]) => headers.set(name, value));
 			init = { ...init, headers };
 		}
 		if (watch.test(url.pathname)) {
