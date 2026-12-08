@@ -27,14 +27,7 @@ impl Settings {
 		[
 			("audio-spdif", json!(self.passthrough.join(","))),
 			("audio-exclusive", json!(self.exclusive_audio)),
-			(
-				"audio-channels",
-				json!(if self.audio_channels.is_empty() {
-					"auto-safe"
-				} else {
-					self.audio_channels.as_str()
-				}),
-			),
+			("audio-channels", json!(if self.audio_channels.is_empty() { "auto-safe" } else { self.audio_channels.as_str() })),
 		]
 	}
 }
@@ -75,16 +68,7 @@ fn mpv_load(app: AppHandle, url: Url, aid: Option<u32>) -> tauri_plugin_libmpv::
 		return Err(io::Error::other(format!("{url} is not on the configured server")).into());
 	}
 	let aid = aid.map_or("auto".to_string(), |aid| aid.to_string());
-	app.mpv().command(
-		"loadfile",
-		&vec![
-			json!(url),
-			json!("replace"),
-			json!("-1"),
-			json!(format!("aid={aid}")),
-		],
-		"main",
-	)
+	app.mpv().command("loadfile", &vec![json!(url), json!("replace"), json!("-1"), json!(format!("aid={aid}"))], "main")
 }
 
 /// Picture for Windows' media controls, which show a JPEG, not Silo's WebP.
@@ -92,14 +76,12 @@ fn mpv_load(app: AppHandle, url: Url, aid: Option<u32>) -> tauri_plugin_libmpv::
 fn mpv_thumbnail(app: AppHandle, jpeg: Vec<u8>) -> tauri_plugin_libmpv::Result<()> {
 	let file = app.path().temp_dir()?.join("grain-thumbnail.jpg");
 	fs::write(&file, jpeg)?;
-	app.mpv()
-		.command("video-add", &vec![json!(file), json!("auto")], "main")
+	app.mpv().command("video-add", &vec![json!(file), json!("auto")], "main")
 }
 
 #[tauri::command]
 fn mpv_seek(app: AppHandle, time: f64) -> tauri_plugin_libmpv::Result<()> {
-	app.mpv()
-		.command("seek", &vec![json!(time), json!("absolute")], "main")
+	app.mpv().command("seek", &vec![json!(time), json!("absolute")], "main")
 }
 
 #[tauri::command]
@@ -135,15 +117,10 @@ fn save_settings(app: AppHandle, window: WebviewWindow, settings: Settings) -> t
 	fs::create_dir_all(file.parent().unwrap())?;
 	fs::write(&file, serde_json::to_string_pretty(&settings)?)?;
 	for (name, value) in settings.mpv_options() {
-		app.mpv()
-			.set_property(name, &value, "main")
-			.map_err(|e| tauri::Error::Anyhow(e.into()))?;
+		app.mpv().set_property(name, &value, "main").map_err(|e| tauri::Error::Anyhow(e.into()))?;
 	}
 	let main = app.get_webview_window("main").unwrap();
-	if let Some(server) = settings
-		.server
-		.filter(|server| window.label() == "main" || previous.server.as_ref() != Some(server))
-	{
+	if let Some(server) = settings.server.filter(|server| window.label() == "main" || previous.server.as_ref() != Some(server)) {
 		allow_server(&main, &server)?;
 		main.navigate(server)?;
 	}
@@ -160,11 +137,7 @@ async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 	}
 	let (width, height) = (440.0, 350.0);
 	let mut builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
-		.title(format!(
-			"Settings – {} {}",
-			app.package_info().name,
-			app.package_info().version
-		))
+		.title(format!("Settings – {} {}", app.package_info().name, app.package_info().version))
 		.inner_size(width, height)
 		.resizable(false)
 		.maximizable(false);
@@ -202,18 +175,9 @@ async fn match_refresh_rate(app: AppHandle, fps: Option<f64>) -> tauri::Result<(
 /// mpv bends playback speed to the display only at a rate matched to the video, not at any rate, where it drops frames; and it reads the
 /// rate when its window is created, not when the mode changes.
 fn sync_to_display(app: &AppHandle, rate: Option<f64>) -> tauri::Result<()> {
-	let video_sync = if rate.is_some() {
-		"display-resample"
-	} else {
-		"audio"
-	};
-	for (name, value) in [
-		("display-fps-override", json!(rate.unwrap_or(0.0))),
-		("video-sync", json!(video_sync)),
-	] {
-		app.mpv()
-			.set_property(name, &value, "main")
-			.map_err(|e| tauri::Error::Anyhow(e.into()))?;
+	let video_sync = if rate.is_some() { "display-resample" } else { "audio" };
+	for (name, value) in [("display-fps-override", json!(rate.unwrap_or(0.0))), ("video-sync", json!(video_sync))] {
+		app.mpv().set_property(name, &value, "main").map_err(|e| tauri::Error::Anyhow(e.into()))?;
 	}
 	Ok(())
 }
@@ -258,12 +222,11 @@ pub fn run() {
 			// The app's name in Windows' media controls.
 			unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&app.config().identifier)) }?;
 			let settings = load_settings(app.handle())?;
-			let window =
-				WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
-					.title(&app.package_info().name)
-					.initialization_script(include_str!("shim.js").replace("GRAIN_VERSION", &app.package_info().version.to_string()))
-					.visible(false)
-					.build()?;
+			let window = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+				.title(&app.package_info().name)
+				.initialization_script(include_str!("shim.js").replace("GRAIN_VERSION", &app.package_info().version.to_string()))
+				.visible(false)
+				.build()?;
 			let mut options = json!({
 				"vo": "gpu-next",
 				"hwdec": "auto-safe",
