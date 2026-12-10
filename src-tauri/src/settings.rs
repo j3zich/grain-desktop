@@ -82,7 +82,7 @@ pub async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 		window.unminimize()?;
 		return window.set_focus();
 	}
-	let (width, height) = (440.0, 420.0);
+	let (width, height) = (440.0, 380.0);
 	let mut builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
 		.title(format!("Settings – {} {}", app.package_info().name, app.package_info().version))
 		.inner_size(width, height)

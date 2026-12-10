@@ -1,10 +1,17 @@
+:root {
+	--accent: #c47f3a;
+	--background: #111;
+}
+
 html,
 body {
 	height: 100%;
 	margin: 0;
-	background: #111;
+	background: var(--background);
 	color: white;
-	font-family: system-ui, sans-serif;
+	font: 14px system-ui, sans-serif;
+	color-scheme: dark;
+	accent-color: var(--accent);
 }
 
 body {
@@ -14,14 +21,82 @@ body {
 
 form {
 	display: grid;
-	gap: 12px;
+	gap: 14px;
+	width: 400px;
+}
+
+label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+input[type="checkbox"] {
+	margin: 0;
+}
+
+label:has(> [name="server"]) {
+	display: grid;
+}
+
+input:not([type="checkbox"]),
+select,
+button {
+	font: inherit;
+	color: inherit;
+	padding: 6px 10px;
+	border: 1px solid #3a3a3a;
+	border-radius: 6px;
+	background: #1d1d1d;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -1px;
+}
+
+button:hover {
+	background: #2a2a2a;
+}
+
+button[type="submit"] {
+	padding-inline: 24px;
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--background);
+	font-weight: 600;
+}
+
+button[type="submit"]:hover {
+	background: #e8b86b;
 }
 
 fieldset {
+	display: grid;
+	gap: 10px;
+	margin: 0;
+	padding: 8px 14px 14px;
+	border: 1px solid #333;
+	border-radius: 8px;
+	color: #aaa;
+}
+
+fieldset label {
+	color: white;
+}
+
+.row {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
 	gap: 12px;
-	border: 1px solid #444;
+}
+
+#error {
+	flex: 1;
+	margin: 0;
+	color: #f87171;
 }
 
 [hidden] {
