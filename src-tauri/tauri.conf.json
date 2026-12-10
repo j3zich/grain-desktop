@@ -24,12 +24,19 @@
 	"bundle": {
 		"active": true,
 		"targets": "nsis",
+		"createUpdaterArtifacts": true,
 		"resources": ["lib/**/*"],
 		"icon": ["icons/icon.ico"],
 		"windows": {
 			"nsis": {
 				"installerHooks": "installer-hooks.nsh"
 			}
+		}
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE5N0U2RkM5NTJBRjFCNzEKUldSeEc2OVN5VzkrcWF0YmJnclkweFJaeS9NV2JVYTIrMnRVcnVnOFVDMEFxWmdla0t2Y2RSeEQK",
+			"endpoints": ["https://github.com/j3zich/grain-desktop/releases/latest/download/latest.json"]
 		}
 	}
 }

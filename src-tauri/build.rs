@@ -11,6 +11,7 @@ fn main() {
 		"open_settings",
 		"match_refresh_rate",
 		"open_sign_in",
+		"check_update",
 	])))
 	.expect("failed to run tauri-build");
 }

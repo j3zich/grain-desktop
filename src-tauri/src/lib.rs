@@ -2,6 +2,7 @@ mod mpv;
 mod refresh;
 mod settings;
 mod sign_in;
+mod update;
 
 use std::thread;
 use std::time::Duration;
@@ -43,6 +44,8 @@ pub fn run() {
 			let _ = window.set_focus();
 		}))
 		.plugin(tauri_plugin_libmpv::init())
+		.plugin(tauri_plugin_dialog::init())
+		.plugin(tauri_plugin_updater::Builder::new().build())
 		.plugin(
 			tauri_plugin_window_state::Builder::new()
 				.with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
@@ -87,7 +90,8 @@ pub fn run() {
 			settings::save_settings,
 			settings::open_settings,
 			mpv::match_refresh_rate,
-			sign_in::open_sign_in
+			sign_in::open_sign_in,
+			update::check_update
 		])
 		.setup(|app| {
 			// The app's name in Windows' media controls.
@@ -111,6 +115,12 @@ pub fn run() {
 			// main.js opens the server, so the splash covers the wait.
 			if let Some(server) = &settings.server {
 				allow_server(&window, server)?;
+			}
+			if settings.check_updates {
+				let app = app.handle().clone();
+				tauri::async_runtime::spawn(async move {
+					let _ = update::check(&app, &window, false).await;
+				});
 			}
 			Ok(())
 		})

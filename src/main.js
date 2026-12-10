@@ -22,9 +22,21 @@ form.elements.server.value = settings.server ?? "";
 form.elements.matchRefreshRate.checked = settings.matchRefreshRate;
 form.elements.exclusiveAudio.checked = settings.exclusiveAudio;
 form.elements.audioChannels.value = settings.audioChannels;
+form.elements.checkUpdates.checked = settings.checkUpdates;
 for (const input of form.querySelectorAll("[name=passthrough]")) {
 	input.checked = settings.passthrough.includes(input.value);
 }
+
+const checkUpdate = document.querySelector("#check-update");
+const checkLabel = checkUpdate.textContent;
+checkUpdate.addEventListener("click", async () => {
+	error.textContent = "";
+	checkUpdate.disabled = true;
+	checkUpdate.textContent = "Checking…";
+	await invoke("check_update").catch((err) => (error.textContent = String(err)));
+	checkUpdate.disabled = false;
+	checkUpdate.textContent = checkLabel;
+});
 
 form.addEventListener("submit", async (e) => {
 	e.preventDefault();
@@ -44,6 +56,7 @@ form.addEventListener("submit", async (e) => {
 				passthrough: data.getAll("passthrough"),
 				exclusiveAudio: data.has("exclusiveAudio"),
 				audioChannels: data.get("audioChannels"),
+				checkUpdates: data.has("checkUpdates"),
 			},
 		});
 	} catch (err) {

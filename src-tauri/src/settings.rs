@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_libmpv::MpvExt;
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
 	pub server: Option<Url>,
@@ -14,6 +14,20 @@ pub struct Settings {
 	passthrough: Vec<String>,
 	exclusive_audio: bool,
 	audio_channels: String,
+	pub check_updates: bool,
+}
+
+impl Default for Settings {
+	fn default() -> Self {
+		Self {
+			server: None,
+			match_refresh_rate: false,
+			passthrough: Vec::new(),
+			exclusive_audio: false,
+			audio_channels: String::new(),
+			check_updates: true,
+		}
+	}
 }
 
 impl Settings {
@@ -68,7 +82,7 @@ pub async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 		window.unminimize()?;
 		return window.set_focus();
 	}
-	let (width, height) = (440.0, 350.0);
+	let (width, height) = (440.0, 420.0);
 	let mut builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
 		.title(format!("Settings – {} {}", app.package_info().name, app.package_info().version))
 		.inner_size(width, height)
