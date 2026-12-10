@@ -585,6 +585,11 @@
 			invoke("open_settings");
 		}
 	});
+	// WebView2 takes the window getting focus as keyboard focus, so Silo's menus left a focus ring after a click.
+	const pointerFocus = document.createElement("style");
+	pointerFocus.textContent = ":focus-visible:not(input, textarea, select) { outline: none !important; }";
+	addEventListener("pointerdown", () => pointerFocus.isConnected || document.head.append(pointerFocus), true);
+	addEventListener("keydown", (e) => e.isTrusted && !e.altKey && !e.ctrlKey && !e.metaKey && pointerFocus.remove(), true);
 
 	const badgeStyle = "position: fixed; top: 12px; right: 12px; z-index: 2147483647; padding: 4px 10px; border-radius: 6px;"
 		+ " color: white; font: 13px system-ui, sans-serif;";
