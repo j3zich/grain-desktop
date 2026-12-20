@@ -119,7 +119,7 @@ pub fn run() {
 			if settings.check_updates {
 				let app = app.handle().clone();
 				tauri::async_runtime::spawn(async move {
-					let _ = update::check(&app, &window, false).await;
+					let _ = update::check(&app, &window).await;
 				});
 			}
 			Ok(())

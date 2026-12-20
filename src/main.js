@@ -1,7 +1,11 @@
 const { invoke } = window.__TAURI__.core;
 
 const form = document.querySelector("form");
-const error = document.querySelector("#error");
+const message = document.querySelector("#message");
+const show = (text, ok = false) => {
+	message.textContent = text;
+	message.classList.toggle("ok", ok);
+};
 const splash = document.querySelector("#splash");
 
 const reachable = (url) => fetch(url, { mode: "no-cors", signal: AbortSignal.timeout(10_000) }).then(() => true, () => false);
@@ -14,7 +18,7 @@ if (main && settings.server) {
 		location.replace(settings.server);
 	} else {
 		splash.hidden = true;
-		error.textContent = `${settings.server} does not answer.`;
+		show(`${settings.server} does not answer.`);
 	}
 }
 form.hidden = !splash.hidden;
@@ -30,10 +34,10 @@ for (const input of form.querySelectorAll("[name=passthrough]")) {
 const checkUpdate = document.querySelector("#check-update");
 const checkLabel = checkUpdate.textContent;
 checkUpdate.addEventListener("click", async () => {
-	error.textContent = "";
+	show("");
 	checkUpdate.disabled = true;
 	checkUpdate.textContent = "Checking…";
-	await invoke("check_update").catch((err) => (error.textContent = String(err)));
+	await invoke("check_update").then((latest) => latest && show(latest, true), (err) => show(String(err)));
 	checkUpdate.disabled = false;
 	checkUpdate.textContent = checkLabel;
 });
@@ -45,7 +49,7 @@ form.addEventListener("submit", async (e) => {
 	const server = URL.parse(value.includes("://") ? value : `https://${value}`)?.href;
 	const answers = server && ((server === settings.server && !main) || (await reachable(server)));
 	if (!answers) {
-		error.textContent = `${value} does not answer.`;
+		show(`${value} does not answer.`);
 		return;
 	}
 	try {
@@ -60,6 +64,6 @@ form.addEventListener("submit", async (e) => {
 			},
 		});
 	} catch (err) {
-		error.textContent = String(err);
+		show(String(err));
 	}
 });

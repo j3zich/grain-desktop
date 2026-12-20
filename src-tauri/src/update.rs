@@ -7,16 +7,14 @@ use tauri_plugin_updater::UpdaterExt;
 
 static CHECKING: Mutex<()> = Mutex::const_new(());
 
-pub async fn check(app: &AppHandle, window: &WebviewWindow, manual: bool) -> tauri_plugin_updater::Result<()> {
+/// Returns whether this is the latest version.
+pub async fn check(app: &AppHandle, window: &WebviewWindow) -> tauri_plugin_updater::Result<bool> {
 	let Ok(_checking) = CHECKING.try_lock() else {
-		return Ok(());
+		return Ok(false);
 	};
 	let name = &app.package_info().name;
 	let Some(mut update) = app.updater_builder().timeout(Duration::from_secs(10)).build()?.check().await? else {
-		if manual {
-			app.dialog().message(format!("{name} {} is the latest version.", app.package_info().version)).parent(window).blocking_show();
-		}
-		return Ok(());
+		return Ok(true);
 	};
 	let install = app
 		.dialog()
@@ -26,7 +24,7 @@ pub async fn check(app: &AppHandle, window: &WebviewWindow, manual: bool) -> tau
 		.buttons(MessageDialogButtons::OkCancelCustom("Install".into(), "Later".into()))
 		.blocking_show();
 	if !install {
-		return Ok(());
+		return Ok(false);
 	}
 	// The installer shows its own progress, the download before it only this title.
 	let title = window.title().unwrap_or_default();
@@ -51,10 +49,11 @@ pub async fn check(app: &AppHandle, window: &WebviewWindow, manual: bool) -> tau
 		let _ = window.set_title(&title);
 		app.dialog().message("The update could not be installed. Try again later.").parent(window).blocking_show();
 	}
-	Ok(())
+	Ok(false)
 }
 
 #[tauri::command]
-pub async fn check_update(app: AppHandle, window: WebviewWindow) -> Result<(), &'static str> {
-	check(&app, &window, true).await.map_err(|_| "Could not check for updates.")
+pub async fn check_update(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, &'static str> {
+	let latest = check(&app, &window).await.map_err(|_| "Could not check for updates.")?;
+	Ok(latest.then(|| format!("{} {} is the latest version.", app.package_info().name, app.package_info().version)))
 }
