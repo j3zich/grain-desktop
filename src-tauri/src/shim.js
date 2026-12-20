@@ -36,25 +36,46 @@
 		return JSON.stringify(request);
 	}
 
-	// Title and picture for Windows' media controls.
+	// Title and picture for Windows' media controls and Discord.
 	const items = new Map();
 	let item = {};
 	function remember(detail, headers) {
+		// Silo leaves out season_number 0, the specials; an extra has no episode_number either.
+		const season = detail.season_number ?? 0;
+		const numbered = detail.episode_number;
 		const media = {
 			title: detail.series_title ? `${detail.series_title} – ${detail.title}` : detail.title,
 			thumbnail: detail.poster_url,
+			discord: detail.series_title
+				? { details: detail.series_title, state: numbered ? `S${season}:E${detail.episode_number} • ${detail.title}` : detail.title }
+				: { details: detail.title },
 		};
 		const variants = (detail.playback_variants ?? []).flatMap((variant) => variant.parts.flatMap((part) => part.versions));
 		for (const version of [...(detail.versions ?? []), ...variants]) {
 			items.set(Number(version.file_id), media);
 		}
-		// An episode's poster_url is a still, not the series poster.
-		if (!detail.series_id) {
-			return;
-		}
-		fetch(`/api/v2/catalog/items/${encodeURIComponent(detail.series_id)}?poster_width=300`, { headers })
+		fetch(`/api/v2/catalog/items/${encodeURIComponent(detail.series_id ?? detail.content_id)}?poster_width=300`, { headers })
 			.then((r) => r.json())
-			.then((series) => (media.thumbnail = series.poster_url ?? media.thumbnail), () => {});
+			.then((catalog) => {
+				// An episode's poster_url is a still, not the series poster.
+				if (detail.series_id) {
+					media.thumbnail = catalog.poster_url ?? media.thumbnail;
+				} else if (catalog.genres.length) {
+					media.discord.state = catalog.genres.slice(0, 3).join(" • ");
+				}
+				if (catalog.tmdb_id) {
+					const tmdb = `${detail.series_id ? "tv" : "movie"}/${catalog.tmdb_id}`;
+					const detailsUrl = `https://www.themoviedb.org/${tmdb}`;
+					Object.assign(media.discord, { tmdb: detail.series_id && numbered ? `${tmdb}/season/${season}` : tmdb, detailsUrl });
+					// TMDB often numbers the specials differently.
+					if (detail.series_id && numbered && season) {
+						media.discord.stateUrl = `${detailsUrl}/season/${season}/episode/${detail.episode_number}`;
+					}
+				}
+				if (item === media) {
+					presence();
+				}
+			}, () => {});
 	}
 
 	async function thumbnail(url) {
@@ -71,6 +92,9 @@
 
 	let audioOrdinal = null;
 	let delivery = null;
+	// mpv's duration can be just the part read so far, so the length and the start come from the plan.
+	let mediaDuration = 0;
+	let mediaOffset = 0;
 	let noticeShown = null;
 	const grain = { "X-Silo-Device-Name": "Grain on Windows", "X-Silo-Client": "Grain", "X-Silo-Client-Version": "GRAIN_VERSION" };
 	const fetch = window.fetch;
@@ -111,6 +135,8 @@
 		response.then((r) => r.clone().json()).then((r) => {
 			audioOrdinal = r.playback_plan?.selected_tracks?.audio?.index ?? null;
 			delivery = r.playback_plan?.delivery ?? null;
+			mediaDuration = r.playback_plan?.source?.duration_seconds ?? 0;
+			mediaOffset = r.playback_plan?.timeline?.timeline_offset_seconds ?? 0;
 			noticeShown = null;
 		}, () => {});
 		return response;
@@ -365,6 +391,7 @@
 		unround();
 		tracks = [];
 		video = null;
+		presence();
 	}
 
 	async function load(element, src) {
@@ -413,6 +440,24 @@
 		Object.assign(state, { time, origin: time, loaded: true });
 		fire("durationchange", "loadedmetadata", "resize", "loadeddata", "canplay", "canplaythrough");
 		matchRefreshRate();
+		presence();
+	}
+
+	// Discord rejects a text outside 2 to 128 UTF-16 units.
+	const presenceText = (text) => text?.slice(0, 128).toWellFormed().padEnd(2);
+
+	function presence() {
+		const media = video && state.loaded && !state.ended && item.discord
+			? {
+				...item.discord,
+				details: presenceText(item.discord.details),
+				state: presenceText(item.discord.state),
+				paused: state.paused,
+				position: (state.time + mediaOffset - (delivery === "original_http" ? state.origin : 0)) / state.speed,
+				duration: mediaDuration / state.speed,
+			}
+			: null;
+		invoke("discord_presence", { time: Date.now(), media });
 	}
 
 	// A replan sets the new src in the same task, so mpv stops a task later; the same file then only switches the audio track.
@@ -469,6 +514,7 @@
 			if (!state.paused) {
 				fire("playing");
 			}
+			presence();
 			return;
 		}
 		if (event.event === "end-file" && event.reason === "error") {
@@ -504,6 +550,7 @@
 				if (!data && state.loaded) {
 					fire("playing");
 				}
+				presence();
 				return;
 			case "duration":
 				state.duration = data ?? NaN;
@@ -514,6 +561,9 @@
 				if (!state.paused) {
 					fire(data ? "waiting" : "playing");
 				}
+				if (!data && state.loaded) {
+					presence();
+				}
 				return;
 			case "demuxer-cache-time":
 				state.cached = data ?? 0;
@@ -522,6 +572,7 @@
 				if (data) {
 					state.ended = true;
 					fire("ended");
+					presence();
 				}
 				return;
 			case "width":
@@ -540,6 +591,7 @@
 			case "speed":
 				state.speed = data;
 				fire("ratechange");
+				presence();
 				return;
 			case "frame-drop-count":
 				state.dropped = data ?? 0;
@@ -627,11 +679,16 @@
 	}
 	function signInFailed() {
 		sessionStorage.removeItem("grain-sign-in");
-		const notice = document.createElement("div");
-		notice.textContent = "Sign-in through the browser failed";
-		notice.style.cssText = `${badgeStyle} background: #b91c1c;`;
-		document.body.append(notice);
-		setTimeout(() => notice.remove(), 10000);
+		notice("Sign-in through the browser failed");
+	}
+	window.__TAURI__.event.listen("tmdb-key-invalid", () => notice("The TMDB API key is no longer valid"));
+	window.__TAURI__.event.listen("discord-changed", presence);
+	function notice(text) {
+		const element = document.createElement("div");
+		element.textContent = text;
+		element.style.cssText = `${badgeStyle} background: #b91c1c;`;
+		document.body.append(element);
+		setTimeout(() => element.remove(), 10000);
 	}
 
 	// Profile menu item to open Grain settings.

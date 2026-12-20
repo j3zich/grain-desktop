@@ -1,3 +1,4 @@
+mod discord;
 mod mpv;
 mod refresh;
 mod settings;
@@ -28,6 +29,7 @@ fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 			.permission("allow-mpv-set")
 			.permission("allow-open-settings")
 			.permission("allow-match-refresh-rate")
+			.permission("allow-discord-presence")
 			.permission("allow-open-sign-in"),
 	)
 }
@@ -90,6 +92,7 @@ pub fn run() {
 			settings::save_settings,
 			settings::open_settings,
 			mpv::match_refresh_rate,
+			discord::discord_presence,
 			sign_in::open_sign_in,
 			update::check_update
 		])

@@ -10,6 +10,7 @@ fn main() {
 		"save_settings",
 		"open_settings",
 		"match_refresh_rate",
+		"discord_presence",
 		"open_sign_in",
 		"check_update",
 	])))

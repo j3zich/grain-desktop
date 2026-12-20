@@ -35,6 +35,10 @@ input[type="checkbox"] {
 	margin: 0;
 }
 
+form > label:has(> [type="checkbox"]) {
+	min-height: calc(1lh + 14px);
+}
+
 label:has(> [name="server"]) {
 	display: grid;
 }
@@ -93,9 +97,18 @@ fieldset label {
 	gap: 12px;
 }
 
+[name="tmdbKey"] {
+	flex: 1;
+	min-width: 0;
+}
+
 #message {
 	flex: 1;
+	display: flex;
+	align-items: center;
+	min-height: 2lh;
 	margin: 0;
+	white-space: pre-line;
 	color: #f87171;
 }
 

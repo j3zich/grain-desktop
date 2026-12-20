@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_libmpv::MpvExt;
 
 #[derive(Serialize, Deserialize)]
@@ -15,6 +15,8 @@ pub struct Settings {
 	exclusive_audio: bool,
 	audio_channels: String,
 	pub check_updates: bool,
+	pub discord: bool,
+	pub tmdb_key: String,
 }
 
 impl Default for Settings {
@@ -26,6 +28,8 @@ impl Default for Settings {
 			exclusive_audio: false,
 			audio_channels: String::new(),
 			check_updates: true,
+			discord: false,
+			tmdb_key: String::new(),
 		}
 	}
 }
@@ -65,6 +69,9 @@ pub fn save_settings(app: AppHandle, window: WebviewWindow, settings: Settings) 
 	for (name, value) in settings.mpv_options() {
 		app.mpv().set_property(name, &value, "main").map_err(|e| tauri::Error::Anyhow(e.into()))?;
 	}
+	if previous.discord != settings.discord {
+		app.emit_to("main", "discord-changed", ())?;
+	}
 	let main = app.get_webview_window("main").unwrap();
 	if let Some(server) = settings.server.filter(|server| window.label() == "main" || previous.server.as_ref() != Some(server)) {
 		crate::allow_server(&main, &server)?;
@@ -82,7 +89,7 @@ pub async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 		window.unminimize()?;
 		return window.set_focus();
 	}
-	let (width, height) = (440.0, 380.0);
+	let (width, height) = (440.0, 440.0);
 	let mut builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
 		.title(format!("Settings – {} {}", app.package_info().name, app.package_info().version))
 		.inner_size(width, height)

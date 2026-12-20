@@ -9,6 +9,9 @@ const show = (text, ok = false) => {
 const splash = document.querySelector("#splash");
 
 const reachable = (url) => fetch(url, { mode: "no-cors", signal: AbortSignal.timeout(10_000) }).then(() => true, () => false);
+const keyWorks = (key) => fetch(`https://api.themoviedb.org/3/authentication?api_key=${encodeURIComponent(key)}`, {
+	signal: AbortSignal.timeout(10_000),
+}).then((r) => r.status !== 401, () => true);
 
 const settings = await invoke("get_settings");
 const main = window.__TAURI__.window.getCurrentWindow().label === "main";
@@ -27,6 +30,13 @@ form.elements.matchRefreshRate.checked = settings.matchRefreshRate;
 form.elements.exclusiveAudio.checked = settings.exclusiveAudio;
 form.elements.audioChannels.value = settings.audioChannels;
 form.elements.checkUpdates.checked = settings.checkUpdates;
+form.elements.discord.checked = settings.discord;
+form.elements.tmdbKey.value = settings.tmdbKey;
+const showKey = () => (form.elements.tmdbKey.style.visibility = form.elements.discord.checked ? "" : "hidden");
+showKey();
+form.elements.discord.addEventListener("change", showKey);
+form.elements.tmdbKey.addEventListener("focus", (e) => (e.target.type = "text"));
+form.elements.tmdbKey.addEventListener("blur", (e) => (e.target.type = "password"));
 for (const input of form.querySelectorAll("[name=passthrough]")) {
 	input.checked = settings.passthrough.includes(input.value);
 }
@@ -52,6 +62,12 @@ form.addEventListener("submit", async (e) => {
 		show(`${value} does not answer.`);
 		return;
 	}
+	const tmdbKey = String(data.get("tmdbKey")).trim();
+	const accepted = !data.has("discord") || !tmdbKey || tmdbKey === settings.tmdbKey || (await keyWorks(tmdbKey));
+	if (!accepted) {
+		show("The TMDB API key is not valid.\nUse the shorter one.");
+		return;
+	}
 	try {
 		await invoke("save_settings", {
 			settings: {
@@ -61,6 +77,8 @@ form.addEventListener("submit", async (e) => {
 				exclusiveAudio: data.has("exclusiveAudio"),
 				audioChannels: data.get("audioChannels"),
 				checkUpdates: data.has("checkUpdates"),
+				discord: data.has("discord"),
+				tmdbKey,
 			},
 		});
 	} catch (err) {
