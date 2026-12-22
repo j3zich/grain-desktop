@@ -99,7 +99,7 @@ pub async fn open_settings(app: AppHandle) -> tauri::Result<()> {
 		let scale = main.scale_factor()?;
 		let position = main.outer_position()?.to_logical::<f64>(scale);
 		let size = main.outer_size()?.to_logical::<f64>(scale);
-		builder = builder.position(position.x + (size.width - width) / 2.0, position.y + (size.height - height) / 2.0);
+		builder = builder.position(position.x + (size.width - width) / 2.0, position.y + (size.height - height) / 2.0).parent(&main)?;
 	}
 	// WebView2 refuses a second window whose browser arguments differ from the main window's.
 	if let Some(args) = &app.config().app.windows[0].additional_browser_args {
