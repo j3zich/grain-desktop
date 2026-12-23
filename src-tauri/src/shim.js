@@ -394,7 +394,10 @@
 		presence();
 	}
 
+	// Silo can set src several times in a row; only the last load reaches mpv, and none after a stop.
+	let loads = 0;
 	async function load(element, src) {
+		const current = ++loads;
 		if (video !== element) {
 			if (video) {
 				stop();
@@ -424,11 +427,17 @@
 		await setProperty("volume", state.volume * 100);
 		await setProperty("mute", state.muted);
 		await setProperty("force-media-title", item.title ?? "");
+		if (current !== loads || video !== element) {
+			return;
+		}
 		const aid = audioOrdinal === null ? null : audioOrdinal + 1;
 		if (reused) {
 			const { path, origin, ...media } = reused;
 			// mpv refuses a number for aid, which the plugin passes as a double.
 			await setProperty("aid", String(aid ?? "auto"));
+			if (current !== loads || video !== element) {
+				return;
+			}
 			Object.assign(state, media);
 			opened(origin);
 			return;
