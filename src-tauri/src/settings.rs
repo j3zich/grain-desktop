@@ -52,7 +52,7 @@ pub fn load_settings(app: &AppHandle) -> tauri::Result<Settings> {
 	let Ok(text) = fs::read_to_string(settings_file(app)?) else {
 		return Ok(Settings::default());
 	};
-	Ok(serde_json::from_str(&text)?)
+	Ok(serde_json::from_str(&text).unwrap_or_default())
 }
 
 #[tauri::command]
