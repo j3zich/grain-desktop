@@ -109,6 +109,7 @@ fieldset label {
 	min-height: 2lh;
 	margin: 0;
 	white-space: pre-line;
+	overflow-wrap: anywhere;
 	color: #f87171;
 }
 
