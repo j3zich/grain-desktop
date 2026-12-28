@@ -203,9 +203,9 @@
 	let video = null;
 	let tracks = [];
 	let backgrounds = [];
-	// The browser paints the fullscreen element's backdrop black, over mpv.
+	// The browser paints the fullscreen element's backdrop and a selected video over mpv.
 	const backdrop = document.createElement("style");
-	backdrop.textContent = "::backdrop { background: transparent !important; }";
+	backdrop.textContent = "::backdrop { background: transparent !important; } video { user-select: none !important; }";
 	let lastTick = 0;
 	let frames = 0;
 	const state = { volume: 1, muted: false, speed: 1, dropped: 0 };
