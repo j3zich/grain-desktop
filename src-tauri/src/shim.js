@@ -301,20 +301,39 @@
 	const resized = new ResizeObserver(refit);
 	const mutated = new MutationObserver(refit);
 
+	let seeks = 0;
 	function seek(time) {
 		if (!state.loaded) {
 			Object.assign(state, { time, start: time });
 			return;
 		}
-		Object.assign(state, { time, start: 0, seeking: true, ended: false });
+		Object.assign(state, { time, start: 0, seeking: true, started: false, ended: false });
 		fire("seeking", "timeupdate");
 		invoke("mpv_seek", { time });
+		// mpv reports the start of a seek at once, and nothing when it refuses one.
+		const current = ++seeks;
+		setTimeout(() => current === seeks && !state.started && settle(), 1000);
 	}
 
-	// A seek made before the file loads waits here; mpv seeks in a remux only within what it has cached.
+	async function settle() {
+		const current = seeks;
+		const time = await invoke("mpv_get", { name: "time-pos" }).catch(() => null);
+		if (current !== seeks || !state.seeking) {
+			return;
+		}
+		Object.assign(state, { time: time ?? state.time, seeking: false });
+		tracks.forEach((track) => track.update());
+		fire("seeked", "timeupdate", "canplay");
+		if (!state.paused) {
+			fire("playing");
+		}
+		presence();
+	}
+
+	// A seek made before the file loads repeats until mpv has cached enough to start it.
 	function seekToStart() {
 		if (state.loaded && state.start && (delivery === "original_http" || state.cached >= state.start)) {
-			seek(state.start);
+			invoke("mpv_seek", { time: state.start });
 		}
 	}
 
@@ -536,27 +555,23 @@
 			opened((await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? 0);
 			return;
 		}
-		// A chapter skip from Windows' media controls seeks in mpv, not through Silo.
 		if (event.event === "seek") {
-			if (state.seeking || !state.loaded) {
-				return;
+			state.started = true;
+			if (state.loaded) {
+				state.start = 0;
 			}
-			state.seeking = true;
-			fire("seeking");
+			// A chapter skip from Windows' media controls seeks in mpv, not through Silo.
+			if (!state.seeking && state.loaded) {
+				state.seeking = true;
+				fire("seeking");
+			}
 			return;
 		}
 		if (event.event === "playback-restart") {
-			if (!state.seeking) {
-				return;
+			// The one after a load comes before the seek Silo makes at loadedmetadata.
+			if (state.started) {
+				settle();
 			}
-			state.time = (await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? state.time;
-			state.seeking = false;
-			tracks.forEach((track) => track.update());
-			fire("seeked", "timeupdate", "canplay");
-			if (!state.paused) {
-				fire("playing");
-			}
-			presence();
 			return;
 		}
 		if (event.event === "end-file" && event.reason === "error") {
