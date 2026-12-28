@@ -25,6 +25,10 @@ pub fn open_sign_in(app: AppHandle, url: Url) -> tauri::Result<()> {
 	if load_settings(&app)?.server.map(|server| server.origin()) != Some(url.origin()) || !url.path().ends_with("/native/start") {
 		return Err(io::Error::other(format!("{url} is not the configured server's sign-in")).into());
 	}
-	unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOWNORMAL) };
+	open_in_browser(url.as_str());
 	Ok(())
+}
+
+pub fn open_in_browser(url: &str) {
+	unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
 }

@@ -52,6 +52,8 @@ checkUpdate.addEventListener("click", async () => {
 	checkUpdate.textContent = checkLabel;
 });
 
+document.querySelector("#release-notes").addEventListener("click", () => invoke("open_release_notes"));
+
 form.addEventListener("submit", async (e) => {
 	e.preventDefault();
 	const data = new FormData(form);

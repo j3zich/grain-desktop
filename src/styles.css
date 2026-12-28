@@ -97,6 +97,31 @@ fieldset label {
 	gap: 12px;
 }
 
+.split {
+	display: flex;
+}
+
+.split > :first-child {
+	border-radius: 6px 0 0 6px;
+}
+
+.split > :last-child {
+	border-left: 0;
+	border-radius: 0 6px 6px 0;
+}
+
+.split > :focus-visible {
+	z-index: 1;
+}
+
+.split svg {
+	display: block;
+}
+
+#check-update {
+	width: 92px;
+}
+
 [name="tmdbKey"] {
 	flex: 1;
 	min-width: 0;

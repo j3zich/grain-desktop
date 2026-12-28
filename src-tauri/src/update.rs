@@ -57,3 +57,8 @@ pub async fn check_update(app: AppHandle, window: WebviewWindow) -> Result<Optio
 	let latest = check(&app, &window).await.map_err(|_| "Could not check for updates.")?;
 	Ok(latest.then(|| format!("{} {} is the latest version.", app.package_info().name, app.package_info().version)))
 }
+
+#[tauri::command]
+pub fn open_release_notes() {
+	crate::sign_in::open_in_browser("https://github.com/j3zich/grain-desktop/releases");
+}

@@ -8,6 +8,7 @@
 		"allow-get-settings",
 		"allow-save-settings",
 		"allow-open-settings",
-		"allow-check-update"
+		"allow-check-update",
+		"allow-open-release-notes"
 	]
 }

@@ -94,7 +94,8 @@ pub fn run() {
 			mpv::match_refresh_rate,
 			discord::discord_presence,
 			sign_in::open_sign_in,
-			update::check_update
+			update::check_update,
+			update::open_release_notes
 		])
 		.setup(|app| {
 			// The app's name in Windows' media controls.

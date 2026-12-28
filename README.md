@@ -16,6 +16,8 @@ Download the [latest installer](https://github.com/j3zich/grain-desktop/releases
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
+UI icons are from [Lucide](https://lucide.dev) ([license](src/lucide-license.txt)).
+
 ---
 
 Run `pnpm setup-lib` once to download mpv into `src-tauri/lib`.

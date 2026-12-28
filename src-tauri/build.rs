@@ -13,6 +13,7 @@ fn main() {
 		"discord_presence",
 		"open_sign_in",
 		"check_update",
+		"open_release_notes",
 	])))
 	.expect("failed to run tauri-build");
 }
