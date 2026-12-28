@@ -12,14 +12,20 @@ Built on Tauri and Silo's own interface, so new Silo UI features need no Grain u
 
 Download the [latest installer](https://github.com/j3zich/grain-desktop/releases/latest/download/Grain_x64-setup.exe).
 
-`Ctrl+,` opens the settings.
-
-This product uses the TMDB API but is not endorsed or certified by TMDB.
-
-UI icons are from [Lucide](https://lucide.dev) ([license](src/lucide-license.txt)).
-
----
-
-Run `pnpm setup-lib` once to download mpv into `src-tauri/lib`.
+`Ctrl+,` or Grain in Silo's profile menu opens the settings.
 
 mpv reads `mpv.conf` from `%LOCALAPPDATA%\com.j3zich.grain`.
+
+## Development
+
+```sh
+pnpm install
+pnpm setup-lib # downloads mpv into src-tauri/lib
+pnpm tauri dev
+```
+
+## License
+
+[MIT](LICENSE). UI icons are from [Lucide](https://lucide.dev) ([license](src/lucide-license.txt)).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
