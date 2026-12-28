@@ -15,7 +15,7 @@
 	// mpv plays the untouched original and manages the dynamic range itself, so plan requests declare mpv, not what the browser probes.
 	function declareMpv(body) {
 		const request = JSON.parse(body);
-		const original = request.client_playback_context?.deliveries?.original_http;
+		const { original_http: original, progressive } = request.client_playback_context?.deliveries ?? {};
 		if (!request.client_capabilities || !original) {
 			return body;
 		}
@@ -33,6 +33,10 @@
 			audio_decode_codecs: audioCodecs,
 			validated_claims: ["client_managed_dynamic_range_v1", "client_selected_audio_track_v1"],
 		});
+		if (progressive) {
+			// A remux is an MP4, which cannot hold MLP.
+			progressive.audio_decode_codecs = audioCodecs.filter((codec) => codec !== "mlp");
+		}
 		return JSON.stringify(request);
 	}
 
