@@ -8,7 +8,7 @@ Built on Tauri and Silo's own interface, so new Silo UI features need no Grain u
 - Audio passthrough (AC-3, E-AC-3, DTS, DTS-HD, TrueHD) to an AV receiver or soundbar, with exclusive output and a fixed channel layout.
 - A badge when a video falls back to the browser's player instead of mpv.
 - Media keys and Windows' media controls.
-- Discord Rich Presence, with posters through your own [<img src=".github/tmdb.svg" height="10" alt="TMDB">](https://www.themoviedb.org) [API key](https://www.themoviedb.org/settings/api).
+- Discord Rich Presence, optionally with posters through your own [<img src=".github/tmdb.svg" height="10" alt="TMDB">](https://www.themoviedb.org) [API key](https://www.themoviedb.org/settings/api).
 
 Download the [latest installer](https://github.com/j3zich/grain-desktop/releases/latest/download/Grain_x64-setup.exe).
 
