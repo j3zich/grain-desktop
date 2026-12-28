@@ -5,14 +5,18 @@ mod settings;
 mod sign_in;
 mod update;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use tauri::ipc::CapabilityBuilder;
-use tauri::{Emitter, Listener, Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Listener, Manager, RunEvent, Url, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::HSTRING;
+
+static CLOSING: AtomicBool = AtomicBool::new(false);
+static REOPEN: AtomicBool = AtomicBool::new(false);
 
 fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 	window.add_capability(
@@ -34,9 +38,22 @@ fn allow_server(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
 	)
 }
 
+fn finish_closing(window: &Window) {
+	if REOPEN.load(Ordering::Relaxed) {
+		window.app_handle().request_restart();
+		return;
+	}
+	let _ = window.destroy();
+}
+
 pub fn run() {
 	tauri::Builder::default()
 		.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+			// The hidden window is about to close, so Grain starts again after it.
+			if CLOSING.load(Ordering::Relaxed) {
+				REOPEN.store(true, Ordering::Relaxed);
+				return;
+			}
 			let window = app.get_webview_window("main").unwrap();
 			if let Some(url) = args.iter().find(|arg| arg.starts_with(&format!("{}:", sign_in::SCHEME))) {
 				let _ = window.emit("signed-in", url);
@@ -71,14 +88,15 @@ pub fn run() {
 			}
 			api.prevent_close();
 			let _ = window.hide();
+			CLOSING.store(true, Ordering::Relaxed);
 			let (closable, fallback) = (window.clone(), window.clone());
 			window.once_any("closable", move |_| {
-				let _ = closable.destroy();
+				finish_closing(&closable);
 			});
 			let _ = window.emit_to("main", "close-requested", ());
 			thread::spawn(move || {
 				thread::sleep(Duration::from_secs(6));
-				let _ = fallback.destroy();
+				finish_closing(&fallback);
 			});
 		})
 		.invoke_handler(tauri::generate_handler![
