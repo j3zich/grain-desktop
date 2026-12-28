@@ -77,7 +77,7 @@ pub fn run() {
 			});
 			let _ = window.emit_to("main", "close-requested", ());
 			thread::spawn(move || {
-				thread::sleep(Duration::from_secs(2));
+				thread::sleep(Duration::from_secs(6));
 				let _ = fallback.destroy();
 			});
 		})
