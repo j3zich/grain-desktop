@@ -7,6 +7,7 @@
 		"aac", "mp3", "mp2", "opus", "vorbis", "flac", "alac", "ac3", "eac3", "dts", "truehd", "mlp",
 		"pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f64le",
 	];
+	const hdr = { hdr10: true, hdr10_plus: true, hlg: true, dolby_vision_profiles: [4, 5, 7, 8, 9, 10] };
 	const planning = /^\/api\/v2\/playback\/(start|[^/]+\/replan)$/;
 	const watch = /^\/api\/v2\/watch\/[^/]+$/;
 	const stream = /^(\/api\/v2\/stream\/[^/]+|.*\/stream\/(direct|remux)\/.+)$/;
@@ -24,16 +25,24 @@
 			codecs_video: videoCodecs,
 			codecs_video_hardware: videoCodecs,
 			codecs_audio: audioCodecs,
+			hdr: true,
+			hdr_details: hdr,
 		});
+		request.client_playback_context.output = { ...request.client_playback_context.output, hdr_details: hdr };
+		// Silo sends a dual-layer Dolby Vision file untouched only to a client that plays its HDR10 layer itself.
+		request.client_features = [...(request.client_features ?? []), "client_video_transformations_v1"];
 		Object.assign(original, {
 			enabled: true,
 			supported_on_device: true,
 			containers,
 			video_codecs: videoCodecs,
 			audio_decode_codecs: audioCodecs,
-			validated_claims: ["client_managed_dynamic_range_v1", "client_selected_audio_track_v1"],
+			hdr_details: hdr,
+			transformations: [{ name: "client_dv7_to_hdr10", executor: "client", recipe_version: "1", validated_claims: [] }],
+			validated_claims: ["client_selected_audio_track_v1"],
 		});
 		if (progressive) {
+			progressive.hdr_details = hdr;
 			// A remux is an MP4, which cannot hold MLP.
 			progressive.audio_decode_codecs = audioCodecs.filter((codec) => codec !== "mlp");
 		}
