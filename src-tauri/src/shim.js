@@ -105,6 +105,7 @@
 
 	let audioOrdinal = null;
 	let delivery = null;
+	let fileId = null;
 	// mpv's duration can be just the part read so far, so the length and the start come from the plan.
 	let mediaDuration = 0;
 	let mediaOffset = 0;
@@ -148,6 +149,7 @@
 		response.then((r) => r.clone().json()).then((r) => {
 			audioOrdinal = r.playback_plan?.selected_tracks?.audio?.index ?? null;
 			delivery = r.playback_plan?.delivery ?? null;
+			fileId = r.playback_plan?.effective_media_file_id ?? null;
 			mediaDuration = r.playback_plan?.source?.duration_seconds ?? 0;
 			mediaOffset = r.playback_plan?.timeline?.timeline_offset_seconds ?? 0;
 			noticeShown = null;
@@ -300,9 +302,20 @@
 	const mutated = new MutationObserver(refit);
 
 	function seek(time) {
-		Object.assign(state, { time, seeking: true, ended: false });
+		if (!state.loaded) {
+			Object.assign(state, { time, start: time });
+			return;
+		}
+		Object.assign(state, { time, start: 0, seeking: true, ended: false });
 		fire("seeking", "timeupdate");
 		invoke("mpv_seek", { time });
+	}
+
+	// A seek made before the file loads waits here; mpv seeks in a remux only within what it has cached.
+	function seekToStart() {
+		if (state.loaded && state.start && (delivery === "original_http" || state.cached >= state.start)) {
+			seek(state.start);
+		}
 	}
 
 	const facade = {
@@ -323,7 +336,8 @@
 		readyState: { get: () => (!state.loaded ? 0 : state.seeking || state.buffering ? 2 : 4) },
 		networkState: { get: () => (state.loaded ? 1 : 2) },
 		buffered: { get: () => ranges(state.time, Math.max(state.time, state.cached)) },
-		seekable: { get: () => ranges(0, state.duration || 0) },
+		// mpv seeks in a remux only within its cache; Silo asks the server instead.
+		seekable: { get: () => ranges(0, delivery === "original_http" ? state.duration || 0 : 0) },
 		volume: { get: () => state.volume, set: (volume) => setProperty("volume", (state.volume = volume) * 100) },
 		muted: { get: () => state.muted, set: (muted) => setProperty("mute", (state.muted = muted)) },
 		playbackRate: { get: () => state.speed, set: (speed) => setProperty("speed", speed) },
@@ -417,12 +431,18 @@
 			}
 			attach(element);
 		}
-		const reused = kept?.path === new URL(src, location.href).pathname ? kept : null;
+		const { href, pathname: path } = new URL(src, location.href);
+		// The path names only the session, which can move to a remux or to another version of the video.
+		const original = delivery === "original_http" ? fileId : null;
+		const reused = original !== null && kept?.path === path && kept.original === original ? kept : null;
 		kept = null;
 		Object.assign(state, {
-			src: new URL(src, location.href).href,
+			src: href,
+			path,
+			original,
 			loaded: false,
 			time: 0,
+			start: 0,
 			duration: NaN,
 			paused: true,
 			seeking: false,
@@ -445,13 +465,13 @@
 		}
 		const aid = audioOrdinal === null ? null : audioOrdinal + 1;
 		if (reused) {
-			const { path, origin, ...media } = reused;
 			// mpv refuses a number for aid, which the plugin passes as a double.
 			await setProperty("aid", String(aid ?? "auto"));
 			if (current !== loads || video !== element) {
 				return;
 			}
-			Object.assign(state, media);
+			const { origin, duration, width, height } = reused;
+			Object.assign(state, { duration, width, height });
 			opened(origin);
 			return;
 		}
@@ -461,6 +481,7 @@
 	function opened(time) {
 		Object.assign(state, { time, origin: time, loaded: true });
 		fire("durationchange", "loadedmetadata", "resize", "loadeddata", "canplay", "canplaythrough");
+		seekToStart();
 		matchRefreshRate();
 		presence();
 	}
@@ -488,9 +509,8 @@
 		if (!video) {
 			return;
 		}
-		if (state.loaded && !state.error) {
-			const { origin, duration, width, height } = state;
-			kept = { path: new URL(state.src).pathname, origin, duration, width, height };
+		if (state.original !== null && state.loaded && !state.error) {
+			kept = { ...state };
 			setTimeout(release);
 		} else {
 			invoke("mpv_stop");
@@ -589,6 +609,7 @@
 				return;
 			case "demuxer-cache-time":
 				state.cached = data ?? 0;
+				seekToStart();
 				return;
 			case "eof-reached":
 				if (data) {
