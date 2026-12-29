@@ -28,9 +28,14 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_UI_Shel
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
-codegen-units = 1
-lto = true
+lto = "off"
 opt-level = 3
 panic = "abort"
 strip = true
