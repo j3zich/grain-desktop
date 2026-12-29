@@ -22,7 +22,7 @@ pub fn native_start(url: &Url) -> Option<Url> {
 
 #[tauri::command]
 pub fn open_sign_in(app: AppHandle, url: Url) -> tauri::Result<()> {
-	if load_settings(&app)?.server.map(|server| server.origin()) != Some(url.origin()) || !url.path().ends_with("/native/start") {
+	if !load_settings(&app)?.is_server(&url) || !url.path().ends_with("/native/start") {
 		return Err(io::Error::other(format!("{url} is not the configured server's sign-in")).into());
 	}
 	open_in_browser(url.as_str());

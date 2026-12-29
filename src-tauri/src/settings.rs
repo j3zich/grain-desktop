@@ -35,6 +35,10 @@ impl Default for Settings {
 }
 
 impl Settings {
+	pub fn is_server(&self, url: &Url) -> bool {
+		self.server.as_ref().is_some_and(|server| server.origin() == url.origin())
+	}
+
 	pub fn mpv_options(&self) -> [(&'static str, Value); 3] {
 		[
 			("audio-spdif", json!(self.passthrough.join(","))),

@@ -56,7 +56,7 @@ pub fn init(app: &AppHandle, window: &str, settings: &Settings) -> Result<(), Bo
 // The server's page drives mpv only through these, not through the plugin's own commands, which take any command or option, `run` included.
 #[tauri::command]
 pub fn mpv_load(app: AppHandle, url: Url, aid: Option<u32>) -> tauri_plugin_libmpv::Result<()> {
-	if load_settings(&app)?.server.map(|server| server.origin()) != Some(url.origin()) {
+	if !load_settings(&app)?.is_server(&url) {
 		return Err(io::Error::other(format!("{url} is not on the configured server")).into());
 	}
 	let aid = aid.map_or("auto".to_string(), |aid| aid.to_string());
