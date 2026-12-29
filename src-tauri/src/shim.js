@@ -1,5 +1,7 @@
 (() => {
 	localStorage.setItem("silo-player-browser-decoding", "false");
+	const { listen, emit } = window.__TAURI__.event;
+	const signInKey = "grain-sign-in";
 
 	const containers = ["mkv", "mp4", "webm", "avi", "ts", "m2ts", "wmv", "flv", "ogg", "mp3", "flac"];
 	const videoCodecs = ["h264", "hevc", "av1", "vp9", "vp8", "mpeg2video", "mpeg4", "vc1"];
@@ -8,13 +10,13 @@
 		"pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f64le",
 	];
 	const hdr = { hdr10: true, hdr10_plus: true, hlg: true, dolby_vision_profiles: [4, 5, 7, 8, 9, 10] };
-	const planning = /^\/api\/v2\/playback\/(start|[^/]+\/replan)$/;
+	const plans = /^\/api\/v2\/playback\/(start|[^/]+\/replan)$/;
 	const watch = /^\/api\/v2\/watch\/[^/]+$/;
 	const stream = /^(\/api\/v2\/stream\/[^/]+|.*\/stream\/(direct|remux)\/.+)$/;
 	const playback = /^\/api\/v2\/playback\/[^/]+$/;
 	const liveStart = /^\/api\/v2\/tv\/channels\/[^/]+\/session$/;
 
-	// mpv plays the untouched original and manages the dynamic range itself, so plan requests declare mpv, not what the browser probes.
+	// Plan requests declare what mpv plays, not what the browser probes.
 	function declareMpv(body) {
 		const request = JSON.parse(body);
 		const { original_http: original, progressive } = request.client_playback_context?.deliveries ?? {};
@@ -109,89 +111,80 @@
 	let live = null;
 	const watchingLive = () => live && location.pathname.startsWith("/live/watch");
 
-	let audioOrdinal = null;
-	let session = null;
-	let delivery = null;
-	let fileId = null;
-	// mpv's duration can be just the part read so far, so the length and the start come from the plan.
-	let mediaDuration = 0;
-	let mediaOffset = 0;
+	// What the server planned; mpv's own duration can be just the part read so far.
+	let plan = { session: null, delivery: null, file: null, audio: null, duration: 0, offset: 0 };
 	let noticeShown = null;
+	function planned({ session_id: session, playback_plan: next }) {
+		// Silo plays on when the server refuses a change.
+		if (!next) {
+			return;
+		}
+		plan = {
+			session,
+			delivery: next.delivery,
+			file: next.effective_media_file_id ?? null,
+			audio: next.selected_tracks?.audio?.index ?? null,
+			duration: next.source?.duration_seconds ?? 0,
+			offset: next.timeline?.timeline_offset_seconds ?? 0,
+		};
+		noticeShown = null;
+	}
+
+	function stopped(path, response) {
+		if (live && path === `/api/v2/tv/sessions/${live.session}`) {
+			live = null;
+			presence();
+		} else if (!playback.test(path)) {
+			return;
+		} else if (path.endsWith(`/${plan.session}`)) {
+			plan.session = null;
+		}
+		response.finally(() => emit("closable")).catch(() => {});
+	}
+
 	const grain = { "X-Silo-Device-Name": "Grain on Windows", "X-Silo-Client": "Grain", "X-Silo-Client-Version": "GRAIN_VERSION" };
 	const fetch = window.fetch;
 	window.fetch = function (input, init) {
-		const url = new URL(input instanceof Request ? input.url : input, location.href);
+		const { pathname: path, searchParams } = new URL(input instanceof Request ? input.url : input, location.href);
 		const headers = new Headers(init?.headers);
 		const client = Object.entries(grain).filter(([name]) => headers.has(name));
 		if (client.length) {
 			client.forEach(([name, value]) => headers.set(name, value));
 			init = { ...init, headers };
 		}
-		if (watch.test(url.pathname)) {
-			const response = fetch.call(this, input, init);
-			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
-			return response;
+		const planning = plans.test(path) && typeof init?.body === "string";
+		if (planning) {
+			// The start sends file_id as a string, not the number StartRequestV3 in Silo's protocol-v3.ts declares.
+			item = items.get(Number(JSON.parse(init.body).file_id)) ?? item;
+			init = { ...init, body: declareMpv(init.body) };
 		}
-		if (url.pathname === "/api/v2/tv/on-now" && url.searchParams.has("channel_id")) {
-			const response = fetch.call(this, input, init);
-			response.then((r) => r.clone().json()).then((r) => {
-				channels.set(url.searchParams.get("channel_id"), r.items?.[0]);
-				presence();
-			}, () => {});
-			return response;
+		const signIn = path.endsWith("/api/v2/auth/oauth/complete") && typeof init?.body === "string" && sessionStorage.getItem(signInKey);
+		if (signIn) {
+			sessionStorage.removeItem(signInKey);
+			init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), code_verifier: JSON.parse(signIn).verifier }) };
 		}
-		if (init?.method === "POST" && liveStart.test(url.pathname)) {
-			const response = fetch.call(this, input, init);
-			response.then((r) => r.clone().json()).then((r) => {
-				live = r.id ? { session: r.id, channel: r.channel_id } : null;
-				presence();
-			}, () => {});
-			return response;
-		}
-		if (init?.method === "DELETE" && live && url.pathname === `/api/v2/tv/sessions/${live.session}`) {
-			live = null;
-			presence();
-			const response = fetch.call(this, input, init);
-			response.finally(() => window.__TAURI__.event.emit("closable")).catch(() => {});
-			return response;
-		}
-		if (init?.method === "DELETE" && playback.test(url.pathname)) {
-			if (url.pathname.endsWith(`/${session}`)) {
-				session = null;
-			}
-			const response = fetch.call(this, input, init);
-			response.finally(() => window.__TAURI__.event.emit("closable")).catch(() => {});
-			return response;
-		}
-		if (url.pathname.endsWith("/api/v2/auth/oauth/complete") && typeof init?.body === "string") {
-			const signIn = sessionStorage.getItem("grain-sign-in");
-			sessionStorage.removeItem("grain-sign-in");
-			if (!signIn) {
-				return fetch.call(this, input, init);
-			}
-			const response = fetch.call(this, input, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), code_verifier: JSON.parse(signIn).verifier }) });
+
+		const response = fetch.call(this, input, init);
+		const read = (use) => response.then((r) => r.clone().json()).then(use, () => {});
+		if (planning) {
+			read(planned);
+		} else if (signIn) {
 			response.then((r) => r.ok || signInFailed(), signInFailed);
-			return response;
+		} else if (init?.method === "DELETE") {
+			stopped(path, response);
+		} else if (watch.test(path)) {
+			read((detail) => remember(detail, init?.headers));
+		} else if (path === "/api/v2/tv/on-now" && searchParams.has("channel_id")) {
+			read(({ items }) => {
+				channels.set(searchParams.get("channel_id"), items?.[0]);
+				presence();
+			});
+		} else if (liveStart.test(path)) {
+			read(({ id, channel_id: channel }) => {
+				live = id ? { session: id, channel } : null;
+				presence();
+			});
 		}
-		if (!planning.test(url.pathname) || typeof init?.body !== "string") {
-			return fetch.call(this, input, init);
-		}
-		// The start sends file_id as a string, not the number StartRequestV3 in Silo's protocol-v3.ts declares.
-		item = items.get(Number(JSON.parse(init.body).file_id)) ?? item;
-		const response = fetch.call(this, input, { ...init, body: declareMpv(init.body) });
-		response.then((r) => r.clone().json()).then((r) => {
-			// Silo plays on when the server refuses a change.
-			if (!r.playback_plan) {
-				return;
-			}
-			audioOrdinal = r.playback_plan.selected_tracks?.audio?.index ?? null;
-			session = r.session_id ?? null;
-			delivery = r.playback_plan.delivery ?? null;
-			fileId = r.playback_plan.effective_media_file_id ?? null;
-			mediaDuration = r.playback_plan.source?.duration_seconds ?? 0;
-			mediaOffset = r.playback_plan.timeline?.timeline_offset_seconds ?? 0;
-			noticeShown = null;
-		}, () => {});
 		return response;
 	};
 
@@ -236,7 +229,14 @@
 		}
 	}
 
+	const plays = (except) => [...document.querySelectorAll("video")].some((v) => v !== except && !v.paused);
 	const ranges = (start, end) => ({ length: end > start ? 1 : 0, start: () => start, end: () => end });
+
+	function override(el, property, value) {
+		const before = [el.style.getPropertyValue(property), el.style.getPropertyPriority(property)];
+		el.style.setProperty(property, value, "important");
+		return () => el.style.setProperty(property, ...before);
+	}
 
 	let video = null;
 	let tracks = [];
@@ -250,7 +250,7 @@
 
 	const fire = (...types) => types.forEach((type) => video?.dispatchEvent(new Event(type)));
 
-	// mpv draws over the whole window; the margins keep its picture inside the element, which Silo shrinks for the post-roll screen.
+	// Keeps mpv's picture inside the element, which Silo shrinks for the post-roll screen.
 	let margins = "";
 	function fit() {
 		const rect = video.getBoundingClientRect();
@@ -281,35 +281,22 @@
 		setProperty("panscan", next ? 1 : 0);
 	}
 
-	// mpv's picture is square under a rounded element, so an outline in mpv's black covers its corners where the browser would clip a <video>.
+	// Covers the corners of mpv's square picture under a rounded element.
 	let rounded = null;
 	function round() {
 		let el = video;
 		while (el && !parseFloat(getComputedStyle(el).borderTopLeftRadius)) {
 			el = el.parentElement;
 		}
-		if (rounded?.[0] === el) {
+		if (rounded?.el === el) {
 			return;
 		}
-		unround();
-		if (!el) {
-			return;
-		}
-		rounded = [el, el.style.getPropertyValue("outline"), el.style.getPropertyPriority("outline")];
-		el.style.setProperty("outline", `${getComputedStyle(el).borderTopLeftRadius} solid black`, "important");
+		rounded?.restore();
+		rounded = el && { el, restore: override(el, "outline", `${getComputedStyle(el).borderTopLeftRadius} solid black`) };
 	}
 
-	function unround() {
-		if (!rounded) {
-			return;
-		}
-		const [el, value, priority] = rounded;
-		el.style.setProperty("outline", value, priority);
-		rounded = null;
-	}
-
-	// mpv shows only where nothing paints, so layers under the element (the post-roll backdrop) are hidden, not those above it.
-	let hidden = [];
+	// Hides what paints under the element (the post-roll backdrop), which would cover mpv.
+	const hidden = new Map();
 	function uncover(rect) {
 		const stack = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
 		const at = stack.indexOf(video);
@@ -319,11 +306,10 @@
 		for (const el of stack.slice(at + 1)) {
 			const style = getComputedStyle(el);
 			const paints = style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none" || el instanceof HTMLImageElement || el instanceof HTMLCanvasElement;
-			if (!paints || el.contains(video) || hidden.some(([h]) => h === el)) {
+			if (!paints || el.contains(video) || hidden.has(el)) {
 				continue;
 			}
-			hidden.push([el, el.style.getPropertyValue("visibility"), el.style.getPropertyPriority("visibility")]);
-			el.style.setProperty("visibility", "hidden", "important");
+			hidden.set(el, override(el, "visibility", "hidden"));
 		}
 	}
 
@@ -370,7 +356,7 @@
 
 	// A seek made before the file loads repeats until mpv has cached enough to start it.
 	function seekToStart() {
-		if (state.loaded && state.start && (delivery === "original_http" || state.cached >= state.start)) {
+		if (state.loaded && state.start && (plan.delivery === "original_http" || state.cached >= state.start)) {
 			invoke("mpv_seek", { time: state.start });
 		}
 	}
@@ -394,7 +380,7 @@
 		networkState: { get: () => (state.loaded ? 1 : 2) },
 		buffered: { get: () => ranges(state.time, Math.max(state.time, state.cached)) },
 		// mpv seeks in a remux only within its cache; Silo asks the server instead.
-		seekable: { get: () => ranges(0, delivery === "original_http" ? state.duration || 0 : 0) },
+		seekable: { get: () => ranges(0, plan.delivery === "original_http" ? state.duration || 0 : 0) },
 		volume: { get: () => state.volume, set: (volume) => setProperty("volume", (state.volume = volume) * 100) },
 		muted: { get: () => state.muted, set: (muted) => setProperty("mute", (state.muted = muted)) },
 		playbackRate: { get: () => state.speed, set: (speed) => setProperty("speed", speed) },
@@ -441,8 +427,7 @@
 			Object.defineProperty(element, name, "value" in descriptor ? { configurable: true, writable: true, ...descriptor } : { configurable: true, ...descriptor });
 		}
 		for (let el = element; el; el = el.parentElement) {
-			backgrounds.push([el, el.style.getPropertyValue("background"), el.style.getPropertyPriority("background")]);
-			el.style.setProperty("background", "transparent", "important");
+			backgrounds.push(override(el, "background", "transparent"));
 		}
 		document.head.append(backdrop);
 		resized.observe(element);
@@ -456,9 +441,7 @@
 			delete video[name];
 		}
 		Object.assign(video, { volume: state.volume, muted: state.muted });
-		for (const [el, value, priority] of backgrounds) {
-			el.style.setProperty("background", value, priority);
-		}
+		backgrounds.forEach((restore) => restore());
 		Object.assign(state, { src: "", loaded: false });
 		backgrounds = [];
 		backdrop.remove();
@@ -468,11 +451,10 @@
 		margins = "";
 		covered = null;
 		invoke("plugin:libmpv|set_video_margin_ratio", { ratio: { left: 0, top: 0, right: 0, bottom: 0 }, windowLabel: "main" });
-		for (const [el, value, priority] of hidden) {
-			el.style.setProperty("visibility", value, priority);
-		}
-		hidden = [];
-		unround();
+		hidden.forEach((restore) => restore());
+		hidden.clear();
+		rounded?.restore();
+		rounded = null;
 		tracks = [];
 		video = null;
 		presence();
@@ -490,7 +472,7 @@
 		}
 		const { href, pathname: path } = new URL(src, location.href);
 		// The path names only the session, which can move to a remux or to another version of the video.
-		const original = delivery === "original_http" ? fileId : null;
+		const original = plan.delivery === "original_http" ? plan.file : null;
 		const reused = original !== null && kept?.path === path && kept.original === original ? kept : null;
 		kept = null;
 		Object.assign(state, {
@@ -511,7 +493,7 @@
 			error: null,
 		});
 		fire("emptied", "loadstart");
-		listening ??= window.__TAURI__.event.listen("mpv-event-main", ({ payload }) => onEvent(payload));
+		listening ??= listen("mpv-event-main", ({ payload }) => onEvent(payload));
 		await listening;
 		await setProperty("pause", true);
 		await setProperty("volume", state.volume * 100);
@@ -520,7 +502,7 @@
 		if (current !== loads || video !== element) {
 			return;
 		}
-		const aid = audioOrdinal === null ? null : audioOrdinal + 1;
+		const aid = plan.audio === null ? null : plan.audio + 1;
 		if (reused) {
 			// mpv refuses a number for aid, which the plugin passes as a double.
 			await setProperty("aid", String(aid ?? "auto"));
@@ -553,8 +535,8 @@
 				details: presenceText(item.discord.details),
 				state: presenceText(item.discord.state),
 				paused: state.paused,
-				position: (state.time + mediaOffset - (delivery === "original_http" ? state.origin : 0)) / state.speed,
-				duration: mediaDuration / state.speed,
+				position: (state.time + plan.offset - (plan.delivery === "original_http" ? state.origin : 0)) / state.speed,
+				duration: plan.duration / state.speed,
 			}
 			: livePresence();
 		invoke("discord_presence", { time: Date.now(), media });
@@ -566,7 +548,7 @@
 		if (!channel || !document.querySelector("video")) {
 			return null;
 		}
-		const paused = ![...document.querySelectorAll("video")].some((v) => !v.paused);
+		const paused = !plays();
 		const program = [now, ...upcoming].map((slot) => slot?.program)
 			.find((p) => p && Date.parse(p.start_at) <= Date.now() && Date.now() < Date.parse(p.end_at));
 		if (!program || program.listing === "none") {
@@ -585,7 +567,7 @@
 	// The next program starts without a request from Silo.
 	setInterval(() => live && presence(), 60000);
 
-	// A replan sets the new src in the same task, so mpv stops a task later; the same file then only switches the audio track.
+	// Kept for a replan, which often only switches the audio track of the same file.
 	let kept = null;
 	function stop() {
 		if (!video) {
@@ -611,42 +593,45 @@
 		if (!video) {
 			return;
 		}
-		if (event.event === "file-loaded") {
-			if (item.thumbnail) {
-				thumbnail(item.thumbnail).catch(() => {});
-			}
-			opened((await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? 0);
-			return;
-		}
-		if (event.event === "seek") {
-			state.started = true;
-			if (state.loaded) {
+		switch (event.event) {
+			case "file-loaded":
+				if (item.thumbnail) {
+					thumbnail(item.thumbnail).catch(() => {});
+				}
+				opened((await invoke("mpv_get", { name: "time-pos" }).catch(() => null)) ?? 0);
+				return;
+			case "seek":
+				state.started = true;
+				if (!state.loaded) {
+					return;
+				}
 				state.start = 0;
-			}
-			// A chapter skip from Windows' media controls seeks in mpv, not through Silo.
-			if (!state.seeking && state.loaded) {
-				state.seeking = true;
-				fire("seeking");
-			}
-			return;
+				// A chapter skip from Windows' media controls seeks in mpv, not through Silo.
+				if (!state.seeking) {
+					state.seeking = true;
+					fire("seeking");
+				}
+				return;
+			case "playback-restart":
+				// The one after a load comes before the seek Silo makes at loadedmetadata.
+				if (state.started) {
+					settle();
+				}
+				return;
+			case "end-file":
+				if (event.reason === "error") {
+					state.error = { code: 4, message: String(event.error ?? "mpv could not play the file") };
+					fire("error");
+				}
+				return;
+			case "property-change":
+				onProperty(event.name, event.data);
+				return;
 		}
-		if (event.event === "playback-restart") {
-			// The one after a load comes before the seek Silo makes at loadedmetadata.
-			if (state.started) {
-				settle();
-			}
-			return;
-		}
-		if (event.event === "end-file" && event.reason === "error") {
-			state.error = { code: 4, message: String(event.error ?? "mpv could not play the file") };
-			fire("error");
-			return;
-		}
-		if (event.event !== "property-change") {
-			return;
-		}
-		const data = event.data;
-		switch (event.name) {
+	}
+
+	function onProperty(name, data) {
+		switch (name) {
 			case "time-pos":
 				// mpv plays on while a reused file is not reported loaded yet; Silo reads the clock's start at loadedmetadata.
 				if (state.seeking || data == null || !state.loaded) {
@@ -698,7 +683,7 @@
 				return;
 			case "width":
 			case "height":
-				state[event.name] = data ?? 0;
+				state[name] = data ?? 0;
 				fire("resize");
 				return;
 			case "volume":
@@ -747,9 +732,9 @@
 		matchRefreshRate();
 	});
 	// Silo stops a playback on pagehide, which a closing window does not get in time.
-	window.__TAURI__.event.listen("close-requested", () => {
+	listen("close-requested", () => {
 		if (!/^\/(live\/)?watch(\/|$)/.test(location.pathname)) {
-			return window.__TAURI__.event.emit("closable");
+			return emit("closable");
 		}
 		dispatchEvent(new PageTransitionEvent("pagehide"));
 	});
@@ -774,40 +759,40 @@
 	// Sign-in in the system browser: PKCE kept in sessionStorage across the reload into Silo's own completion page.
 	const random = (size) => base64url(crypto.getRandomValues(new Uint8Array(size)));
 	const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-	window.__TAURI__.event.listen("sign-in", async ({ payload }) => {
+	listen("sign-in", async ({ payload }) => {
 		const signIn = { verifier: random(32), state: random(16) };
-		sessionStorage.setItem("grain-sign-in", JSON.stringify(signIn));
+		sessionStorage.setItem(signInKey, JSON.stringify(signIn));
 		const url = new URL(payload);
 		url.searchParams.set("code_challenge", base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signIn.verifier))));
 		url.searchParams.set("code_challenge_method", "S256");
 		url.searchParams.set("app_state", signIn.state);
 		invoke("open_sign_in", { url: url.href });
 	});
-	window.__TAURI__.event.listen("signed-in", ({ payload }) => {
-		const signIn = JSON.parse(sessionStorage.getItem("grain-sign-in"));
+	listen("signed-in", ({ payload }) => {
+		const signIn = JSON.parse(sessionStorage.getItem(signInKey));
 		if (location.hostname === "tauri.localhost" || !signIn) {
 			return;
 		}
 		const url = new URL(payload);
 		const code = url.searchParams.get("code");
 		if (url.searchParams.get("state") !== signIn.state || url.searchParams.get("iss") !== location.origin || !code) {
-			sessionStorage.removeItem("grain-sign-in");
+			sessionStorage.removeItem(signInKey);
 			location.assign(`/login?error=oauth_failed&reason=${encodeURIComponent(code ? "session_expired" : url.searchParams.get("error"))}`);
 			return;
 		}
-		sessionStorage.setItem("grain-sign-in", JSON.stringify({ ...signIn, returned: true }));
+		sessionStorage.setItem(signInKey, JSON.stringify({ ...signIn, returned: true }));
 		location.assign(`/login/oauth-complete?code=${encodeURIComponent(code)}`);
 	});
 	// The code was never redeemed with our verifier: Silo changed its completion page.
-	if (JSON.parse(sessionStorage.getItem("grain-sign-in"))?.returned) {
-		setTimeout(() => sessionStorage.getItem("grain-sign-in") && signInFailed(), 10000);
+	if (JSON.parse(sessionStorage.getItem(signInKey))?.returned) {
+		setTimeout(() => sessionStorage.getItem(signInKey) && signInFailed(), 10000);
 	}
 	function signInFailed() {
-		sessionStorage.removeItem("grain-sign-in");
+		sessionStorage.removeItem(signInKey);
 		notice("Sign-in through the browser failed");
 	}
-	window.__TAURI__.event.listen("tmdb-key-invalid", () => notice("The TMDB API key is no longer valid"));
-	window.__TAURI__.event.listen("discord-changed", presence);
+	listen("tmdb-key-invalid", () => notice("The TMDB API key is no longer valid"));
+	listen("discord-changed", presence);
 	function notice(text) {
 		const element = document.createElement("div");
 		element.textContent = text;
@@ -837,9 +822,9 @@
 		settings.after(item);
 	}).observe(document, { childList: true, subtree: true });
 
-	// A video planned for mpv but playing outside it: a red badge. A closable notice for an HLS stream the server planned.
+	// A red badge for a video planned for mpv but playing outside it, a closable notice for an HLS stream.
 	const badge = document.createElement("div");
-	badge.style.cssText = badgeStyle;
+	badge.style.cssText = `${badgeStyle} cursor: pointer;`;
 	const label = badge.appendChild(document.createElement("span"));
 	const close = badge.appendChild(document.createElement("span"));
 	close.textContent = "✕";
@@ -847,36 +832,23 @@
 	badge.addEventListener("click", () => (noticeShown = 0));
 	let failingSince = null;
 	setInterval(() => {
-		if (!session || watchingLive() || ![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
-			failingSince = null;
+		const outside = plan.session && !watchingLive() && plays(video);
+		const failing = outside && ["original_http", "server_remux_progressive"].includes(plan.delivery);
+		const hls = outside && plan.delivery?.endsWith("_hls");
+		// Skips the moment between a new plan and Silo stopping the previous player.
+		failingSince = failing ? failingSince ?? Date.now() : null;
+		const failed = failing && Date.now() - failingSince >= 3000;
+		if (hls) {
+			noticeShown ??= Date.now();
+		}
+		if (!failed && !(hls && Date.now() - noticeShown <= 5000)) {
 			badge.remove();
 			return;
 		}
-		if (["original_http", "server_remux_progressive"].includes(delivery)) {
-			// Skips the moment between a new plan and Silo stopping the previous player.
-			failingSince ??= Date.now();
-			if (Date.now() - failingSince < 3000) {
-				badge.remove();
-				return;
-			}
-			label.textContent = "Not playing in mpv";
-			close.style.display = "none";
-			badge.style.background = "#b91c1c";
-			badge.style.pointerEvents = "none";
-			document.body?.append(badge);
-			return;
-		}
-		failingSince = null;
-		noticeShown ??= Date.now();
-		if (!delivery?.endsWith("_hls") || Date.now() - noticeShown > 5000) {
-			badge.remove();
-			return;
-		}
-		label.textContent = "Browser playback";
-		close.style.display = "";
-		badge.style.background = "#52525b";
-		badge.style.pointerEvents = "auto";
-		badge.style.cursor = "pointer";
+		label.textContent = failed ? "Not playing in mpv" : "Browser playback";
+		close.hidden = failed;
+		badge.style.background = failed ? "#b91c1c" : "#52525b";
+		badge.style.pointerEvents = failed ? "none" : "auto";
 		document.body?.append(badge);
 	}, 1000);
 })();
