@@ -12,6 +12,7 @@
 	const watch = /^\/api\/v2\/watch\/[^/]+$/;
 	const stream = /^(\/api\/v2\/stream\/[^/]+|.*\/stream\/(direct|remux)\/.+)$/;
 	const playback = /^\/api\/v2\/playback\/[^/]+$/;
+	const liveStart = /^\/api\/v2\/tv\/channels\/[^/]+\/session$/;
 
 	// mpv plays the untouched original and manages the dynamic range itself, so plan requests declare mpv, not what the browser probes.
 	function declareMpv(body) {
@@ -103,6 +104,11 @@
 		await invoke("mpv_thumbnail", { jpeg: Array.from(new Uint8Array(await jpeg.arrayBuffer())) });
 	}
 
+	// Silo Live: what each channel plays, and the live channel being watched.
+	const channels = new Map();
+	let live = null;
+	const watchingLive = () => live && location.pathname.startsWith("/live/watch");
+
 	let audioOrdinal = null;
 	let session = null;
 	let delivery = null;
@@ -124,6 +130,29 @@
 		if (watch.test(url.pathname)) {
 			const response = fetch.call(this, input, init);
 			response.then((r) => r.clone().json()).then((detail) => remember(detail, init?.headers), () => {});
+			return response;
+		}
+		if (url.pathname === "/api/v2/tv/on-now" && url.searchParams.has("channel_id")) {
+			const response = fetch.call(this, input, init);
+			response.then((r) => r.clone().json()).then((r) => {
+				channels.set(url.searchParams.get("channel_id"), r.items?.[0]);
+				presence();
+			}, () => {});
+			return response;
+		}
+		if (init?.method === "POST" && liveStart.test(url.pathname)) {
+			const response = fetch.call(this, input, init);
+			response.then((r) => r.clone().json()).then((r) => {
+				live = r.id ? { session: r.id, channel: r.channel_id } : null;
+				presence();
+			}, () => {});
+			return response;
+		}
+		if (init?.method === "DELETE" && live && url.pathname === `/api/v2/tv/sessions/${live.session}`) {
+			live = null;
+			presence();
+			const response = fetch.call(this, input, init);
+			response.finally(() => window.__TAURI__.event.emit("closable")).catch(() => {});
 			return response;
 		}
 		if (init?.method === "DELETE" && playback.test(url.pathname)) {
@@ -527,9 +556,34 @@
 				position: (state.time + mediaOffset - (delivery === "original_http" ? state.origin : 0)) / state.speed,
 				duration: mediaDuration / state.speed,
 			}
-			: null;
+			: livePresence();
 		invoke("discord_presence", { time: Date.now(), media });
 	}
+
+	function livePresence() {
+		const { channel, now, upcoming = [] } = (watchingLive() && channels.get(live.channel)) || {};
+		// Silo removes the video when the channel stops.
+		if (!channel || !document.querySelector("video")) {
+			return null;
+		}
+		const paused = ![...document.querySelectorAll("video")].some((v) => !v.paused);
+		const program = [now, ...upcoming].map((slot) => slot?.program)
+			.find((p) => p && Date.parse(p.start_at) <= Date.now() && Date.now() < Date.parse(p.end_at));
+		if (!program || program.listing === "none") {
+			return { details: presenceText(channel.name), paused, position: 0, duration: 0 };
+		}
+		const episode = program.season_number && program.episode_number && `S${program.season_number}:E${program.episode_number}`;
+		return {
+			details: presenceText(program.title),
+			state: presenceText([channel.name, episode, program.subtitle].filter(Boolean).join(" • ")),
+			paused,
+			position: (Date.now() - Date.parse(program.start_at)) / 1000,
+			duration: (Date.parse(program.end_at) - Date.parse(program.start_at)) / 1000,
+		};
+	}
+	["play", "pause"].forEach((type) => addEventListener(type, () => live && presence(), true));
+	// The next program starts without a request from Silo.
+	setInterval(() => live && presence(), 60000);
 
 	// A replan sets the new src in the same task, so mpv stops a task later; the same file then only switches the audio track.
 	let kept = null;
@@ -694,7 +748,7 @@
 	});
 	// Silo stops a playback on pagehide, which a closing window does not get in time.
 	window.__TAURI__.event.listen("close-requested", () => {
-		if (!location.pathname.startsWith("/watch/")) {
+		if (!/^\/(live\/)?watch(\/|$)/.test(location.pathname)) {
 			return window.__TAURI__.event.emit("closable");
 		}
 		dispatchEvent(new PageTransitionEvent("pagehide"));
@@ -793,7 +847,7 @@
 	badge.addEventListener("click", () => (noticeShown = 0));
 	let failingSince = null;
 	setInterval(() => {
-		if (!session || ![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
+		if (!session || watchingLive() || ![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
 			failingSince = null;
 			badge.remove();
 			return;

@@ -2,10 +2,15 @@
 
 ## v0.4.2
 
+### Added
+
+- Discord Rich Presence for Silo Live channels, with the current program if they have a guide.
+
 ### Fixed
 
 - Updating Grain could stop at "Error opening file for writing" when its file was still locked right after closing. The installer now waits for it.
 - The "Not playing in mpv" badge showed over videos not meant for mpv, such as Silo Live channels.
+- Closing Grain on a Silo Live channel left the playback running in Silo.
 
 **Full Changelog**: https://github.com/j3zich/grain-desktop/compare/v0.4.1...v0.4.2
 
