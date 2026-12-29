@@ -529,17 +529,21 @@
 	const presenceText = (text) => text?.slice(0, 128).toWellFormed().padEnd(2);
 
 	function presence() {
-		const media = video && state.loaded && !state.ended && item.discord
-			? {
-				...item.discord,
-				details: presenceText(item.discord.details),
-				state: presenceText(item.discord.state),
-				paused: state.paused,
-				position: (state.time + plan.offset - (plan.delivery === "original_http" ? state.origin : 0)) / state.speed,
-				duration: plan.duration / state.speed,
-			}
-			: livePresence();
-		invoke("discord_presence", { time: Date.now(), media });
+		invoke("discord_presence", { time: Date.now(), media: videoPresence() ?? livePresence() });
+	}
+
+	function videoPresence() {
+		if (!video || !state.loaded || state.ended || !item.discord) {
+			return null;
+		}
+		return {
+			...item.discord,
+			details: presenceText(item.discord.details),
+			state: presenceText(item.discord.state),
+			paused: state.paused,
+			position: (state.time + plan.offset - (plan.delivery === "original_http" ? state.origin : 0)) / state.speed,
+			duration: plan.duration / state.speed,
+		};
 	}
 
 	function livePresence() {
