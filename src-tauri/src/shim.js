@@ -104,6 +104,7 @@
 	}
 
 	let audioOrdinal = null;
+	let session = null;
 	let delivery = null;
 	let fileId = null;
 	// mpv's duration can be just the part read so far, so the length and the start come from the plan.
@@ -126,6 +127,9 @@
 			return response;
 		}
 		if (init?.method === "DELETE" && playback.test(url.pathname)) {
+			if (url.pathname.endsWith(`/${session}`)) {
+				session = null;
+			}
 			const response = fetch.call(this, input, init);
 			response.finally(() => window.__TAURI__.event.emit("closable")).catch(() => {});
 			return response;
@@ -147,11 +151,16 @@
 		item = items.get(Number(JSON.parse(init.body).file_id)) ?? item;
 		const response = fetch.call(this, input, { ...init, body: declareMpv(init.body) });
 		response.then((r) => r.clone().json()).then((r) => {
-			audioOrdinal = r.playback_plan?.selected_tracks?.audio?.index ?? null;
-			delivery = r.playback_plan?.delivery ?? null;
-			fileId = r.playback_plan?.effective_media_file_id ?? null;
-			mediaDuration = r.playback_plan?.source?.duration_seconds ?? 0;
-			mediaOffset = r.playback_plan?.timeline?.timeline_offset_seconds ?? 0;
+			// Silo plays on when the server refuses a change.
+			if (!r.playback_plan) {
+				return;
+			}
+			audioOrdinal = r.playback_plan.selected_tracks?.audio?.index ?? null;
+			session = r.session_id ?? null;
+			delivery = r.playback_plan.delivery ?? null;
+			fileId = r.playback_plan.effective_media_file_id ?? null;
+			mediaDuration = r.playback_plan.source?.duration_seconds ?? 0;
+			mediaOffset = r.playback_plan.timeline?.timeline_offset_seconds ?? 0;
 			noticeShown = null;
 		}, () => {});
 		return response;
@@ -774,7 +783,7 @@
 		settings.after(item);
 	}).observe(document, { childList: true, subtree: true });
 
-	// Video playing outside mpv: a red badge, or a closable notice for an HLS stream the server planned.
+	// A video planned for mpv but playing outside it: a red badge. A closable notice for an HLS stream the server planned.
 	const badge = document.createElement("div");
 	badge.style.cssText = badgeStyle;
 	const label = badge.appendChild(document.createElement("span"));
@@ -784,12 +793,12 @@
 	badge.addEventListener("click", () => (noticeShown = 0));
 	let failingSince = null;
 	setInterval(() => {
-		if (![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
+		if (!session || ![...document.querySelectorAll("video")].some((v) => v !== video && !v.paused)) {
 			failingSince = null;
 			badge.remove();
 			return;
 		}
-		if (!delivery?.endsWith("_hls")) {
+		if (["original_http", "server_remux_progressive"].includes(delivery)) {
 			// Skips the moment between a new plan and Silo stopping the previous player.
 			failingSince ??= Date.now();
 			if (Date.now() - failingSince < 3000) {
@@ -805,7 +814,7 @@
 		}
 		failingSince = null;
 		noticeShown ??= Date.now();
-		if (Date.now() - noticeShown > 5000) {
+		if (!delivery?.endsWith("_hls") || Date.now() - noticeShown > 5000) {
 			badge.remove();
 			return;
 		}
